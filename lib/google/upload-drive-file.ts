@@ -1,4 +1,5 @@
 import { createServiceClient } from "@/lib/supabase/service";
+import { isBlockedContentType } from "@/lib/storage/blocked-content-types";
 
 const BUCKET = "lesson-media";
 
@@ -16,6 +17,12 @@ export async function uploadDriveFile(
   contentType: string,
   filename: string
 ): Promise<{ url: string; storagePath: string } | null> {
+  // The service role skips the storage policy that blocks these.
+  if (isBlockedContentType(contentType)) {
+    console.warn(`uploadDriveFile: skipped ${driveFileId}: blocked content type ${contentType}`);
+    return null;
+  }
+
   const supabase = createServiceClient();
   const slug = filename.replace(/[^a-zA-Z0-9.]+/g, "-").replace(/^-+|-+$/g, "") || "file";
   const path = `drive-import/${driveFileId}/${slug}`;

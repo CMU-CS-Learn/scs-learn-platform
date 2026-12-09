@@ -18,12 +18,9 @@ begin
 
   if not exists (
     select 1 from storage.buckets
-    where id = 'lesson-media' and file_size_limit = 52428800
-      and 'application/pdf' = any (allowed_mime_types)
-      and not ('text/html' = any (allowed_mime_types))
-      and not ('image/svg+xml' = any (allowed_mime_types))
+    where id = 'lesson-media' and file_size_limit is null and allowed_mime_types is null
   ) then
-    raise exception 'Expected lesson-media type and size limits after migration replay';
+    raise exception 'Expected lesson-media to use the project size limit and no type list after migration replay';
   end if;
 end;
 $$;

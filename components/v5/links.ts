@@ -21,6 +21,4 @@ export const EXTERNAL = {
   partnerships: "https://www.cs.cmu.edu/partnerships/index",
 } as const;
 
-// Same contact address the Terms and Privacy pages use.
-// TODO(design): the v5 mockups show learn@andrew.cmu.edu; switch once that list exists.
-export const CONTACT_EMAIL = "pcompeau@andrew.cmu.edu";
+export const CONTACT_EMAIL = "learn@andrew.cmu.edu";

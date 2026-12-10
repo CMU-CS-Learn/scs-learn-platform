@@ -78,7 +78,7 @@ export default function Footer() {
           </div>
           <div className="fbot">
             <div className="fbotl">
-              <a className="fscsl" href={EXTERNAL.scs} aria-label="Carnegie Mellon University School of Computer Science">
+              <a className="fscsl" href={EXTERNAL.scs} aria-label="Carnegie Mellon University Kenneth C. Griffin School of Computer Science">
                 <img className="fscs" src="/v5/scs-logo-transparent.png" alt="" />
               </a>
               <span>© {new Date().getFullYear()} Carnegie Mellon University · 5000 Forbes Avenue, Pittsburgh, PA 15213</span>

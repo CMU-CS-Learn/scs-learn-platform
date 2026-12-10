@@ -27,7 +27,7 @@ export default function Header({ active }: { active: Active }) {
     <div className="c-header" style={{ position: "sticky", top: 0, zIndex: 50 }}>
       <header className="hd5" style={{ "--navline": stuck ? "var(--ink-2)" : "var(--black)" } as React.CSSProperties}>
         <div className="wrap hrow">
-          <Link className="hlogo" href={ROUTES.home} aria-label="CS Learn home, Carnegie Mellon University School of Computer Science">
+          <Link className="hlogo" href={ROUTES.home} aria-label="CS Learn home, Carnegie Mellon University Kenneth C. Griffin School of Computer Science">
             <img src="/v5/scs-logo-reverse.png" alt="" />
           </Link>
           <nav className="hnav" aria-label="Main">

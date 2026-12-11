@@ -54,13 +54,16 @@ export default function HomePage() {
           <section id="early-access" className="h41" aria-labelledby="h41-title">
             <div className="h41-top">
               <div className="h41-badge rise">
-                <span className="t">#1 in undergraduate CS · U.S. News</span>
+                <span className="cslh" role="img" aria-label="CS Learn">
+                  <span className="cs" aria-hidden="true">CS</span>
+                  <span className="ln" aria-hidden="true">Learn</span>
+                </span>
               </div>
               <h1 id="h41-title" className="rise d1">
                 <span>Learn from top CS faculty.</span>
                 <span>Build skills for the AI era.</span>
               </h1>
-              <p className="h41-sub rise d2">Free courseware from Carnegie Mellon’s School of Computer Science is on the way.</p>
+              <p className="h41-sub rise d2">Free courseware from Carnegie Mellon’s School of Computer Science, #1&nbsp;in undergraduate CS (U.S.&nbsp;News), is on the way.</p>
               <EarlyAccess />
             </div>
             <div className="marquee" aria-label="Lectures, scrolling slowly. Hover to pause.">

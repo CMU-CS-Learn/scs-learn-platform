@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { BtnRed } from "./ui";
 import { ROUTES } from "./links";
 
@@ -9,15 +9,7 @@ type Active = "home" | "courses" | "about" | "none";
 
 export default function Header({ active }: { active: Active }) {
   const [open, setOpen] = useState(false);
-  const [stuck, setStuck] = useState(false);
   const home = active === "home";
-
-  useEffect(() => {
-    const onScroll = () => setStuck(window.scrollY > 600);
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
 
   const supportHref = home ? "#support" : ROUTES.support;
   const eaHref = home ? "#early-access" : ROUTES.earlyAccess;
@@ -25,10 +17,11 @@ export default function Header({ active }: { active: Active }) {
 
   return (
     <div className="c-header" style={{ position: "sticky", top: 0, zIndex: 50 }}>
-      <header className="hd5" style={{ "--navline": stuck ? "var(--ink-2)" : "var(--black)" } as React.CSSProperties}>
+      <header className="hd5">
         <div className="wrap hrow">
           <Link className="hlogo" href={ROUTES.home} aria-label="CS Learn home, Carnegie Mellon University Kenneth C. Griffin School of Computer Science">
-            <img src="/v5/scs-logo-reverse.png" alt="" />
+            {/* Skinny CMU unitmark: about 219px wide at 38px tall, above the 150px brand minimum. */}
+            <img src="/scs-2026-skinny-cmu.svg" alt="" />
           </Link>
           <nav className="hnav" aria-label="Main">
             <div className="hlinks">

@@ -66,8 +66,8 @@ export default function WhyCards() {
           <span className="sr">63%</span>
           <span aria-hidden="true">{n(63)}%</span>
         </p>
-        <h3>Talent is everywhere. Access isn’t</h3>
-        <p className="wsub">of people on our mailing list live outside the US and Canada.</p>
+        <h3>Talent is everywhere. Access isn’t.</h3>
+        <p className="wsub">Nearly two in three people on our mailing list live outside the U.S. and Canada.</p>
       </div>
       <div className="wc5">
         <svg className="wic spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" role="img" aria-label="AI">

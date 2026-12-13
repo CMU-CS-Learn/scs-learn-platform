@@ -22,7 +22,7 @@ const SKILLS = ["Python", "Programming fundamentals", "Computational thinking", 
 const GLANCE: { k: string; v: string; icon: React.ReactNode }[] = [
   { k: "Level", v: "Undergraduate", icon: <path d="M4 20V14M10 20V9M16 20V4" /> },
   { k: "Prerequisites", v: "No experience needed", icon: <><path d="M9 5h11M9 12h11M9 19h11" /><path d="M4 5l1 1 2-2M4 12l1 1 2-2M4 19l1 1 2-2" /></> },
-  { k: "Length", v: "30 lectures · 6 units", icon: <><rect x="3" y="5" width="18" height="14" /><path d="M10 9.5v5l4-2.5z" /></> },
+  { k: "Sample outline", v: "30 lectures · 6 units", icon: <><rect x="3" y="5" width="18" height="14" /><path d="M10 9.5v5l4-2.5z" /></> },
   { k: "Effort", v: "About 6 hours a week", icon: <><circle cx="12" cy="13" r="8" /><path d="M12 9v4l3 2M9 2h6" /></> },
   { k: "Cost", v: "Free", icon: <><path d="M20 12l-8 8-9-9V3h8z" /><circle cx="7.5" cy="7.5" r="1.3" /></> },
 ];
@@ -75,7 +75,7 @@ export default function CoursePage() {
                 <Link className="vxname" href={ROUTES.franceska}>
                   Franceska Xhakaj
                 </Link>
-                <BtnRed href={ROUTES.earlyAccess}>Sign up</BtnRed>
+                <BtnRed href={ROUTES.earlyAccess}>Get Early Access</BtnRed>
               </div>
             </div>
             {/* Trailer not ready yet: the play mark is decorative until it is. */}
@@ -90,7 +90,7 @@ export default function CoursePage() {
             <div className="cinfo">
               <div className="ci-learn">
                 <h2 className="h2" style={{ marginBottom: 24 }}>
-                  What you’ll learn <InfoTip label="About this list">Draft from the course description. Confirm with the instructor.</InfoTip>
+                  What you’ll learn <InfoTip label="About this list">These are some of the skills you’ll practice in Python.</InfoTip>
                 </h2>
                 <ul className="outs4">
                   {LEARN.map((t) => (
@@ -129,9 +129,10 @@ export default function CoursePage() {
 
           <section className="wrap" style={{ paddingTop: 88 }}>
             <h2 className="h2">
-              <span>Course content</span>
-              <InfoTip label="About this outline">Draft outline. Confirm unit titles with the instructor.</InfoTip>
+              <span>Sample course outline</span>
+              <InfoTip label="About this outline">The topics and lecture order may change.</InfoTip>
             </h2>
+            <p>All lecture links open the CS Learn YouTube channel. Search for “15-110” there to find the videos.</p>
             <div className="ulist">
               {units.map((u, i) => {
                 const isOpen = open === i;
@@ -153,7 +154,7 @@ export default function CoursePage() {
                       <ul className="lecs">
                         {u.lectures.map((n) => (
                           <li key={n}>
-                            <a className="lec" href={SCS_LEARN_YOUTUBE_URL}>
+                            <a className="lec" href={SCS_LEARN_YOUTUBE_URL} aria-label={`Lecture ${n}: Browse the CS Learn YouTube channel`}>
                               Lecture {n}{" "}
                               <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
                                 <path d="M8 5.5v13l11-6.5z" fill="currentColor" />

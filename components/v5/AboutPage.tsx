@@ -26,7 +26,7 @@ export default function AboutPage() {
                 <span style={{ display: "block" }}>computer science the CMU way.</span>
               </h1>
               <p className="rise d2" style={{ margin: "24px auto 0", maxWidth: "28em", fontSize: "var(--fs-body-l)", fontWeight: 500, lineHeight: 1.45, color: "var(--steel)" }}>
-                Free lectures and courseware, taught by the faculty who teach the class on campus, platform built by CMU students
+                Watch free lectures from CMU faculty today. CMU students are building a platform for self-paced learning.
               </p>
             </div>
           </section>
@@ -35,7 +35,7 @@ export default function AboutPage() {
             <div className="wrap">
               <div className="whyhead">
                 <h2 id="why-h" className="h2" style={{ margin: 0 }}>
-                  Why we’re doing this
+                  Our philosophy
                 </h2>
                 <span className="sbar" aria-hidden="true" />
               </div>

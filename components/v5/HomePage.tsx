@@ -7,11 +7,11 @@ import { BtnRed } from "./ui";
 import { EXTERNAL, ROUTES, SCS_LEARN_YOUTUBE_URL } from "./links";
 
 const COVERS = [
-  { src: "/v5/cov-10605.jpg", label: "10-605 Machine Learning with Large Datasets, William Cohen. View course", href: ROUTES.courses },
+  { src: "/v5/cov-10605.jpg", label: "10-605 Machine Learning with Large Datasets, William Cohen. Browse the course catalog", href: ROUTES.courses },
   { src: "/v5/cov-15110.jpg", label: "15-110 Principles of Computing, Franceska Xhakaj. View course", href: ROUTES.course15110 },
-  { src: "/v5/cov-17214.jpg", label: "17-214 Principles of Software Construction, Hammad Ahmad. View course", href: ROUTES.courses },
-  { src: "/v5/cov-17635.jpg", label: "17-635 Software Architectures, Swarnalatha Ashok and Scott Pavetti. View course", href: ROUTES.courses },
-  { src: "/v5/cov-17643.jpg", label: "17-643 Quality Management, Jeffrey Gennari and Christopher Timperley. View course", href: ROUTES.courses },
+  { src: "/v5/cov-17214.jpg", label: "17-214 Principles of Software Construction, Hammad Ahmad. Browse the course catalog", href: ROUTES.courses },
+  { src: "/v5/cov-17635.jpg", label: "17-635 Software Architectures, Swarnalatha Ashok and Scott Pavetti. Browse the course catalog", href: ROUTES.courses },
+  { src: "/v5/cov-17643.jpg", label: "17-643 Quality Management, Jeffrey Gennari and Christopher Timperley. Browse the course catalog", href: ROUTES.courses },
 ];
 
 // PLACEHOLDER learner stories for layout review only: these are not real people.
@@ -37,7 +37,7 @@ const TL = [
   { t: "Self-paced courseware", d: <path d="M4 5h7v14H4zM13 5h7v14h-7z" /> },
   { t: "Practice problems", d: <><path d="M4 20l4-1L19 8l-3-3L5 16z" /><path d="M14 7l3 3" /></> },
   { t: "AI-assisted guide", d: <><path d="M12 3v5M12 16v5M3 12h5M16 12h5" /><path d="M12 8l1.5 2.5L16 12l-2.5 1.5L12 16l-1.5-2.5L8 12l2.5-1.5z" /></> },
-  { t: "Certificate", d: <><circle cx="12" cy="9" r="5" /><path d="M9 13.5L8 21l4-2 4 2-1-7.5" /></> },
+  { t: "Badges", d: <><circle cx="12" cy="9" r="5" /><path d="M9 13.5L8 21l4-2 4 2-1-7.5" /></> },
 ];
 
 const h1Style = { margin: 0, fontFamily: "var(--font-serif)", fontWeight: 700, fontSize: "var(--fs-h1)", lineHeight: 1.08 } as const;
@@ -86,7 +86,7 @@ export default function HomePage() {
                 <h2 id="yt-h" className="yr y1" style={{ width: 721 }}>
                   Watch real CMU lectures on YouTube
                 </h2>
-                <p className="yr y2">The same lectures CMU students take, recorded in class. Free for anyone, anywhere.</p>
+                <p className="yr y2">These lectures are recorded in CMU classrooms. Anyone can watch for free.</p>
                 <div className="ctas yr y3">
                   <BtnRed href={SCS_LEARN_YOUTUBE_URL}>Watch on YouTube</BtnRed>
                   <BtnRed href={ROUTES.courses}>View all courses</BtnRed>
@@ -131,11 +131,11 @@ export default function HomePage() {
             <section className="scr minds" aria-labelledby="minds-h">
               <div className="wrap" style={{ width: "100%" }}>
                 <h2 id="minds-h" style={h1Style}>
-                  Among the Brightest Minds
+                  Sample learner stories
                 </h2>
-                <p className="nsub">Engineers, students and teachers learning from CMU faculty.</p>
+                <p className="nsub">These fictional examples show how people might use CS Learn.</p>
               </div>
-              <div className="qmarq" aria-label="Learner stories, scrolling slowly. Hover to pause.">
+              <div className="qmarq" aria-label="Fictional learner stories, scrolling slowly. Hover to pause.">
                 <div className="qtrack">
                   {stories.map((s, i) => (
                     <figure className="qc" key={i} aria-hidden={s.dup || undefined}>

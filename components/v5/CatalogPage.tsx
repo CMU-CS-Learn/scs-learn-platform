@@ -232,7 +232,7 @@ export default function CatalogPage() {
               {nowList.length > 0 && (
                 <>
                   <h2 className="serif" style={{ margin: "0 0 16px", fontSize: "var(--fs-h3)", fontWeight: 700 }}>
-                    Watch now
+                    Available on YouTube
                   </h2>
                   <div className="grid2">
                     {nowList.map((c) => (

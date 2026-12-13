@@ -32,13 +32,13 @@ export default function Contact() {
               </a>
             </p>
             <button className="gtog" type="button" aria-expanded={open} aria-controls="git-form" onClick={() => setOpen(!open)}>
-              <span>Write us an email</span>
+              <span>Send us a message</span>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="square" aria-hidden="true" style={{ transform: open ? "rotate(180deg)" : "none" }}>
                 <path d="M6 9l6 6 6-6" />
               </svg>
             </button>
             {open && (
-              <form id="git-form" className="gform" aria-label="Write us an email" onSubmit={onSubmit}>
+              <form id="git-form" className="gform" aria-label="Send us a message" onSubmit={onSubmit}>
                 <div className="grow">
                   <label className="fld">
                     <span>Name</span>
@@ -50,7 +50,7 @@ export default function Contact() {
                   </label>
                 </div>
                 <label className="fld">
-                  <span>Your role</span>
+                  <span>I am a</span>
                   <select name="role">
                     <option>Learner</option>
                     <option>Faculty member</option>
@@ -63,13 +63,12 @@ export default function Contact() {
                   <span>Message</span>
                   <textarea name="message" rows={7} required />
                 </label>
-                <p>Review and send your message in your email app.</p>
                 <div className="gact">
                   <button className="btn-red gsend" type="submit">
                     <span className="bi">
                       <ArrowUpRight />
                     </span>
-                    <span className="bt">Open email draft</span>
+                    <span className="bt">Send message</span>
                   </button>
                 </div>
               </form>

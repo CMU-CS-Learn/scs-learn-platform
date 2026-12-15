@@ -7,6 +7,7 @@ import type { StudentLesson, QuizSubmissionStatus } from "@/lib/student/types";
 import { markLessonComplete, unmarkLessonComplete } from "@/lib/student/data/lesson-progress";
 import QuizBlock from "@/components/student/QuizBlock";
 import AutogradedAssignmentCard from "@/components/student/AutogradedAssignmentCard";
+import ProgrammingSubmissionCard from "@/components/student/ProgrammingSubmissionCard";
 import ExternalActivity from "@/components/lti/ExternalActivity";
 import { handleTabListKeyDown } from "@/lib/a11y/tabs";
 
@@ -92,7 +93,7 @@ export default function StudentLessonViewer({
     [lesson.blocks]
   );
   const hasWriteup = Boolean(writeupBlock?.bodyHtml);
-  const hasAssignment = Boolean(lesson.lti) || Boolean(lesson.autolab);
+  const hasAssignment = Boolean(lesson.lti) || Boolean(lesson.autolab) || Boolean(lesson.programming);
 
   const externalTabs = useMemo(() => {
     const tabs: ExternalTab[] = [];
@@ -221,7 +222,12 @@ export default function StudentLessonViewer({
                   <AutogradedAssignmentCard lessonId={lesson.id} autolab={lesson.autolab} />
                 </div>
               )}
-              {!lesson.lti && !lesson.autolab && (
+              {lesson.programming && (
+                <div className="overflow-y-auto">
+                  <ProgrammingSubmissionCard assignment={lesson.programming} />
+                </div>
+              )}
+              {!lesson.lti && !lesson.autolab && !lesson.programming && (
                 <p className="text-sm text-gray-500">
                   This external assignment is not linked to an activity yet.
                 </p>
@@ -281,6 +287,12 @@ export default function StudentLessonViewer({
               className="course-notes-content lesson-content-editor"
               dangerouslySetInnerHTML={{ __html: lesson.contentHtml }}
             />
+          </div>
+        )}
+
+        {lesson.programming && (
+          <div className="px-8 py-6">
+            <ProgrammingSubmissionCard assignment={lesson.programming} />
           </div>
         )}
 

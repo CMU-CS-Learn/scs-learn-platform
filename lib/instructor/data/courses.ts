@@ -262,6 +262,13 @@ export async function createCourse(input: CreateCourseInput): Promise<{ code: st
   if (!code || !title) {
     throw new Error("All fields are required.");
   }
+  // The code is the course's URL segment (/instructor/<code>/edit): a "/"
+  // splits it into extra path segments and the course's pages 404.
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(code)) {
+    throw new Error(
+      'Courseware codes can use letters, numbers, dots and dashes only, since the code appears in links. For a cross-listed course, use one number (e.g. "17-445") and put the rest in the title.'
+    );
+  }
 
   const supabase = await createClient();
 

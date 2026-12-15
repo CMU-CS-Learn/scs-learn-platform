@@ -1,0 +1,219 @@
+import { extractYoutubeVideoId } from "@/lib/google/youtube";
+import { prepareAssessments } from "@/lib/ingest/assessments";
+import { classifyFiles } from "@/lib/ingest/classify";
+import { mapWithConcurrencyLimit } from "@/lib/ingest/concurrency";
+import { resolveFile } from "@/lib/ingest/normalize";
+import { publishPlan } from "@/lib/ingest/publish";
+import { importProgrammingAssignments, type ProgrammingImportResult } from "@/lib/ingest/programming";
+import { openSources } from "@/lib/ingest/sources";
+import { moveFinalReviewUnitsToEnd } from "@/lib/ingest/plan";
+import { buildCoursePlan } from "@/lib/ingest/structure";
+import type { ImportContext, SourceFile } from "@/lib/ingest/types";
+import { addYoutubeVideosToPlan } from "@/lib/ingest/videos";
+import {
+  getCogniterraCourseConfig,
+  saveCogniterraCourseConfig,
+  syncCogniterraAssignments,
+  wireExternalLessonsToCogniterra,
+  type CogniterraSetupInput,
+} from "@/lib/instructor/data/cogniterra";
+import { createClient } from "@/lib/supabase/server";
+
+// The import pipeline, start to finish:
+//   sources -> normalize -> classify -> structure -> videos -> assessments -> publish
+// Everything before publish only builds a CoursePlan in memory.
+
+/** Sources rate-limit (Drive per user), and a course can hold 1000+ files. */
+const DRIVE_CONCURRENCY = 8;
+
+export type ImportRequest = {
+  courseCode: string;
+  /** Drive folders, GitHub repositories and/or course websites, imported as one course. */
+  sourceLinks: string[];
+  youtubeUrl: string | null;
+  /** Instructor's unit names, in order (already normalized). Empty = AI decides units. */
+  outline: string[];
+  cogniterra?: CogniterraSetupInput;
+};
+
+export type ImportResult = {
+  unitIds: string[];
+  lessonIds: string[];
+  youtubePlaylistWarning?: string | null;
+  cogniterraWired: number;
+  skippedAlreadyImportedCount: number;
+  failedUnitTitles: string[];
+  /** Scaffolded import only: instructor-named units that received no lessons. */
+  emptyUnitTitles?: string[];
+  /** From the source adapter, e.g. "only the first 40 pages were read". */
+  sourceWarnings?: string[];
+  /** Programming assignments stored privately this run (starter code, graders), and any problems. */
+  programming?: ProgrammingImportResult;
+};
+
+/**
+ * Dev switch: build the course from folder layout and filenames only, with
+ * zero Claude calls, to exercise the publish path for free. Never set it for
+ * a real course.
+ */
+function skipAi(): boolean {
+  return process.env.DRIVE_IMPORT_SKIP_AI === "1";
+}
+
+/**
+ * Every source file and YouTube video this course already has, so re-running
+ * an import over the same folder/playlist adds only what is new instead of
+ * duplicating whole units.
+ */
+async function alreadyImported(courseId: string): Promise<{ sourceRefs: Set<string>; youtubeVideoIds: Set<string> }> {
+  const supabase = await createClient();
+  const sourceRefs = new Set<string>();
+  const youtubeVideoIds = new Set<string>();
+
+  const { data: units } = await supabase.from("units").select("id").eq("course_id", courseId);
+  const unitIds = (units ?? []).map((u) => u.id as string);
+  if (unitIds.length === 0) return { sourceRefs, youtubeVideoIds };
+
+  const { data: lessons } = await supabase.from("lessons").select("id, source_drive_file_id").in("unit_id", unitIds);
+  for (const lesson of lessons ?? []) {
+    if (lesson.source_drive_file_id) sourceRefs.add(lesson.source_drive_file_id as string);
+  }
+  const lessonIds = (lessons ?? []).map((l) => l.id as string);
+  if (lessonIds.length === 0) return { sourceRefs, youtubeVideoIds };
+
+  const [{ data: blocks }, { data: groups }] = await Promise.all([
+    supabase.from("lesson_blocks").select("source_drive_file_id, video_url").in("lesson_id", lessonIds),
+    supabase.from("question_groups").select("source_drive_file_id").in("lesson_id", lessonIds),
+  ]);
+  for (const block of blocks ?? []) {
+    if (block.source_drive_file_id) sourceRefs.add(block.source_drive_file_id as string);
+    const videoId = block.video_url ? extractYoutubeVideoId(block.video_url as string) : null;
+    if (videoId) youtubeVideoIds.add(videoId);
+  }
+  for (const group of groups ?? []) {
+    if (group.source_drive_file_id) sourceRefs.add(group.source_drive_file_id as string);
+  }
+  return { sourceRefs, youtubeVideoIds };
+}
+
+async function saveCogniterraConfigIfGiven(courseCode: string, input: CogniterraSetupInput | undefined): Promise<void> {
+  if (!input?.cogniterraCourseId || !input.consumerKey) return;
+  // A missing secret is fine only when a config (with its secret) already exists.
+  if (!input.sharedSecret && (await getCogniterraCourseConfig(courseCode)) === null) return;
+  await saveCogniterraCourseConfig(courseCode, input);
+}
+
+async function wireCogniterra(
+  courseCode: string,
+  externalAssignments: Parameters<typeof wireExternalLessonsToCogniterra>[1]
+): Promise<number> {
+  const { wired } = await wireExternalLessonsToCogniterra(courseCode, externalAssignments);
+  if (wired > 0) console.log(`import: wired ${wired} external lesson(s) to Cogniterra`);
+  else if (externalAssignments.length > 0) {
+    console.warn(`import: ${externalAssignments.length} external assignment(s) but none wired to Cogniterra (is cogniterra config saved?)`);
+  }
+
+  // Then give Cogniterra assignments with no Drive file at all a lesson by
+  // topic. After the wiring above, so none gets a second lesson.
+  try {
+    const { placed, warning } = await syncCogniterraAssignments(courseCode);
+    if (placed > 0) console.log(`import: placed ${placed} Cogniterra assignment(s) with no Drive file`);
+    if (warning) console.warn(`import: syncCogniterraAssignments warning: ${warning}`);
+    return wired + placed;
+  } catch (error) {
+    console.warn("import: syncCogniterraAssignments failed:", error instanceof Error ? error.message : error);
+    return wired;
+  }
+}
+
+export async function runImport(request: ImportRequest): Promise<ImportResult> {
+  const noAi = skipAi();
+  if (noAi) {
+    console.warn("import: DRIVE_IMPORT_SKIP_AI=1 - building from folder layout and filenames only. No Claude calls, no quizzes, no video placement.");
+  }
+
+  const supabase = await createClient();
+  const { data: course, error: courseError } = await supabase
+    .from("courses")
+    .select("id, code, title, department")
+    .eq("code", request.courseCode)
+    .single();
+  if (courseError || !course) throw new Error("Unknown courseware code");
+
+  await saveCogniterraConfigIfGiven(request.courseCode, request.cogniterra);
+
+  // 1. Sources: every file the link leads to, minus what this course already has.
+  const source = await openSources(request.sourceLinks);
+  const ctx: ImportContext = { course: { title: course.title, department: course.department }, source };
+  const listing = await source.list();
+  for (const warning of listing.warnings) console.warn(`import: ${warning}`);
+  const filesById = new Map<string, SourceFile>(listing.files.map((f) => [f.id, f]));
+
+  const already = await alreadyImported(course.id);
+  const newFiles = listing.files.filter((f) => !already.sourceRefs.has(f.id));
+  const skippedAlreadyImportedCount = listing.files.length - newFiles.length;
+  if (skippedAlreadyImportedCount > 0) {
+    console.log(`import: skipping ${skippedAlreadyImportedCount} file(s) already imported into "${request.courseCode}"`);
+  }
+
+  // 2. Normalize, 3. classify.
+  const resolved = await mapWithConcurrencyLimit(newFiles, DRIVE_CONCURRENCY, async (file) => ({
+    file,
+    resolved: await resolveFile(ctx, file),
+  }));
+  const { kept, excluded } = await classifyFiles(ctx, resolved, { skipAi: noAi });
+  for (const { file, reason } of excluded) console.log(`import: excluding "${file.name}" - not course content (${reason})`);
+
+  // A folder with nothing usable is a dead end only when no playlist or
+  // outline can build the course instead.
+  if (kept.length === 0 && !request.youtubeUrl && request.outline.length === 0) {
+    const programming = await importProgrammingAssignments({ ctx, courseId: course.id, bundles: listing.code, filesById, stagedById: new Map(), skipAi: noAi });
+    return {
+      programming,
+      unitIds: [],
+      lessonIds: [],
+      youtubePlaylistWarning: null,
+      cogniterraWired: 0,
+      skippedAlreadyImportedCount,
+      failedUnitTitles: [],
+      sourceWarnings: listing.warnings,
+    };
+  }
+
+  // 4. Structure, 5. videos.
+  const plan = await buildCoursePlan(ctx, kept, { outline: request.outline, skipAi: noAi });
+  const youtubePlaylistWarning = request.youtubeUrl
+    ? await addYoutubeVideosToPlan(ctx, plan, request.youtubeUrl, {
+        // Also skip videos the source itself linked (a course site's YouTube links).
+        alreadyPlacedVideoIds: new Set([
+          ...already.youtubeVideoIds,
+          ...kept.filter((s) => s.file.id.startsWith("youtube:")).map((s) => s.file.id.slice("youtube:".length)),
+        ]),
+        skipAi: noAi,
+      })
+    : null;
+  // A course-wide review goes last whatever the AI said; an instructor's own order is kept.
+  if (!plan.scaffolded) plan.units = moveFinalReviewUnitsToEnd(plan.units);
+  for (const item of plan.unclassified) console.log(`import: unclassified "${item.name}" (${item.fileId}): ${item.reason}`);
+
+  // 6. Assessments, 7. publish.
+  const stagedById = new Map(kept.map((s) => [s.file.id, s]));
+  await prepareAssessments(ctx, plan, stagedById);
+  const published = await publishPlan({ ctx, courseCode: request.courseCode, courseId: course.id, plan, stagedById, filesById });
+
+  // 8. Programming assignments: after publish, so each can point at its writeup's lesson.
+  const programming = await importProgrammingAssignments({ ctx, courseId: course.id, bundles: listing.code, filesById, stagedById, skipAi: noAi });
+  for (const warning of programming.warnings) console.warn(`import: ${warning}`);
+
+  return {
+    unitIds: published.unitIds,
+    lessonIds: published.lessonIds,
+    youtubePlaylistWarning,
+    cogniterraWired: await wireCogniterra(request.courseCode, published.externalAssignments),
+    skippedAlreadyImportedCount,
+    failedUnitTitles: published.failedUnitTitles,
+    emptyUnitTitles: published.emptyUnitTitles,
+    sourceWarnings: listing.warnings,
+    programming,
+  };
+}

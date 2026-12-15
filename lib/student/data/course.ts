@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { createServiceClient } from "@/lib/supabase/service";
 import { getLaunchingUser } from "@/lib/lti/config";
 import { cogniterraLessonUrl } from "@/lib/cogniterra/client";
 import { fetchLessonCompletionsForLessons } from "@/lib/student/data/lesson-progress";
@@ -14,6 +15,7 @@ import type {
   StudentLessonBlock,
   StudentQuestion,
   AutolabStatus,
+  ProgrammingAssignmentStatus,
   LtiStatus,
   QuizSubmissionStatus,
   LessonType,
@@ -188,6 +190,39 @@ function toAutolabStatus(link: AutolabLinkRow, learnerId: string): AutolabStatus
   };
 }
 
+// Best-effort, like Autolab below: programming_assignments only exists once
+// supabase/migrations/add-programming-assignments.sql has been run. Read with
+// the service role (the table has no RLS policies) and only the columns a
+// student may see - never grader files or storage paths.
+async function fetchProgrammingByLessonId(lessonIds: string[]): Promise<Map<string, ProgrammingAssignmentStatus>> {
+  if (lessonIds.length === 0) return new Map();
+  try {
+    const { data, error } = await createServiceClient()
+      .from("programming_assignments")
+      .select("id, lesson_id, title, language, submission, points, score_categories, starter_storage_path")
+      .in("lesson_id", lessonIds);
+    if (error) throw new Error(error.message);
+    return new Map(
+      (data ?? []).map((row) => [
+        row.lesson_id as string,
+        {
+          id: row.id as string,
+          title: row.title as string,
+          language: row.language as string | null,
+          submission: row.submission as ProgrammingAssignmentStatus["submission"],
+          points: row.points as number | null,
+          scoreCategories: (row.score_categories as ProgrammingAssignmentStatus["scoreCategories"]) ?? [],
+          hasStarterFiles: Boolean(row.starter_storage_path),
+          acceptingSubmissions: false,
+        },
+      ])
+    );
+  } catch (error) {
+    console.warn("Skipping programming assignments (add-programming-assignments.sql likely not run yet):", error);
+    return new Map();
+  }
+}
+
 // Best-effort: autolab_links/autolab_scores only exist once supabase/autolab.sql
 // has been run. Any failure here (most commonly that table not existing yet)
 // degrades to "no autolab data" rather than failing the whole course page.
@@ -271,6 +306,7 @@ function toLesson(
     blocks,
     autolab,
     lti,
+    programming: null,
     quizSubmission: reconcileQuizSubmission(scoredQuestions, quizSubmission),
     quizCompletionThreshold: row.quiz_completion_threshold ?? DEFAULT_QUIZ_COMPLETION_THRESHOLD,
     showReferenceAnswers: row.show_reference_answers ?? false,
@@ -408,12 +444,17 @@ export async function getStudentCourse(courseCode: string): Promise<StudentCours
 
   const course = data as unknown as CourseRow;
   const lessonIds = course.units.flatMap((u) => u.lessons.map((l) => l.id));
-  const [autolabByLessonId, ltiByLessonId, quizByLessonId, completedByLessonId] = await Promise.all([
+  const [autolabByLessonId, ltiByLessonId, quizByLessonId, completedByLessonId, programmingByLessonId] = await Promise.all([
     fetchAutolabStatusByLessonId(lessonIds, learner.id),
     fetchLtiStatusByLessonId(lessonIds, learner.id),
     fetchQuizSubmissionsForLessons(lessonIds, learner.id),
     fetchLessonCompletionsForLessons(lessonIds, learner.id),
+    fetchProgrammingByLessonId(lessonIds),
   ]);
 
-  return toCourse(course, autolabByLessonId, ltiByLessonId, quizByLessonId, completedByLessonId);
+  const studentCourse = toCourse(course, autolabByLessonId, ltiByLessonId, quizByLessonId, completedByLessonId);
+  for (const lesson of studentCourse.units.flatMap((u) => u.lessons)) {
+    lesson.programming = programmingByLessonId.get(lesson.id) ?? null;
+  }
+  return studentCourse;
 }

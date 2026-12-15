@@ -1,0 +1,17 @@
+import type { ImportResult } from "@/lib/ingest/run";
+
+/** Lines for the import-complete message about programming assignments; "" when there were none. */
+export function programmingSummary(programming: ImportResult["programming"]): string {
+  if (!programming) return "";
+  const parts: string[] = [];
+  if (programming.stored > 0) {
+    parts.push(
+      `Stored ${programming.stored} programming assignment${programming.stored === 1 ? "" : "s"} (starter code, grader files and grading setup) privately for autograding. Students don't see these yet.`
+    );
+  }
+  if (programming.notAssignments > 0) {
+    parts.push(`${programming.notAssignments} linked code repositor${programming.notAssignments === 1 ? "y was" : "ies were"} libraries or tools, not assignments, and were skipped.`);
+  }
+  if (programming.warnings.length > 0) parts.push(...programming.warnings);
+  return parts.length > 0 ? `\n\n${parts.join("\n")}` : "";
+}

@@ -1,0 +1,58 @@
+// Every tunable number for the AI tutor in one place. All are provisional
+// (see PROGRESS.md: rate limits and budget await Phillip) and several can be
+// overridden by environment variables for local testing.
+//
+// Alias-free on purpose: the ingestion script imports this file directly.
+
+function num(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+export const EMBEDDING = {
+  model: "text-embedding-3-small",
+  dimensions: 1536,
+  /** USD per 1M input tokens (OpenAI list price). */
+  pricePerMillion: 0.02,
+} as const;
+
+export const CHUNKING = {
+  wordsPerChunk: 250,
+  overlap: 0.15,
+  /** Bump when chunking or the embedded header changes, so ingestion re-embeds. */
+  version: 1,
+} as const;
+
+export const TUTOR = {
+  /** Answering model: start cheap, move up only if the tutor eval fails. */
+  model: process.env.TUTOR_MODEL || "claude-haiku-5-5",
+  effort: (process.env.TUTOR_EFFORT || "low") as "low" | "medium" | "high",
+  /** USD per 1M tokens for the answering model, used for the budget switch. */
+  inputPricePerMillion: num("TUTOR_INPUT_PRICE_PER_M", 0.1),
+  outputPricePerMillion: num("TUTOR_OUTPUT_PRICE_PER_M", 0.5),
+  maxOutputTokens: num("TUTOR_MAX_OUTPUT_TOKENS", 600),
+
+  /** Chunks of course material given to Claude per question. */
+  matchCount: 5,
+  /**
+   * Relevance gate: if the best chunk's cosine similarity is below this, the
+   * tutor says "not covered" without calling Claude. Calibrated 2026-12-07 on
+   * F26 10-423 L01-L08 with text-embedding-3-small: all 52 eval questions had
+   * top-1 >= 0.369 (median 0.570); 19 of 20 off-topic questions fell below 0.35
+   * (median 0.227). Small sample, one course; re-check when the model changes.
+   */
+  minSimilarity: num("TUTOR_MIN_SIMILARITY", 0.35),
+
+  maxQuestionChars: 1000,
+  /** Question-and-answer exchanges of history sent with each question. */
+  historyExchanges: 6,
+  /** Per-answer cap when history is replayed, so history cannot grow unbounded. */
+  maxHistoryCharsPerMessage: 2000,
+
+  perUserPerMinute: num("TUTOR_PER_USER_PER_MINUTE", 5),
+  perUserPerDay: num("TUTOR_PER_USER_PER_DAY", 20),
+  /** Global kill switch: about $25/month divided by 30. */
+  dailyBudgetUsd: num("TUTOR_DAILY_BUDGET_USD", 0.83),
+} as const;

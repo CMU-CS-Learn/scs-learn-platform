@@ -1,0 +1,146 @@
+import "server-only";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { EMBEDDING, TUTOR } from "./config.ts";
+import { embedOne, toVectorLiteral } from "./embeddings.ts";
+import type { RetrievedChunk } from "./prompt.ts";
+
+export type TutorCourse = {
+  id: string;
+  code: string;
+  term: string;
+  courseNumber: string;
+  title: string;
+  lectureCount: number;
+};
+
+export class TutorNotConfiguredError extends Error {}
+
+function db() {
+  const client = createAdminClient();
+  if (!client) throw new TutorNotConfiguredError("SUPABASE_SERVICE_ROLE_KEY is not set");
+  return client;
+}
+
+/** Courses with ingested material, newest term first. */
+export async function listTutorCourses(): Promise<TutorCourse[]> {
+  const { data, error } = await db()
+    .from("tutor_courses")
+    .select("id, code, term, course_number, title, lecture_count")
+    .gt("lecture_count", 0);
+  if (error) throw new Error(`tutor_courses: ${error.message}`);
+  const termRank = (t: string) => Number(t.slice(1)) * 10 + ({ S: 1, M: 2, F: 3 }[t[0]] ?? 0);
+  return (data ?? [])
+    .map((r) => ({
+      id: r.id as string,
+      code: r.code as string,
+      term: r.term as string,
+      courseNumber: r.course_number as string,
+      title: r.title as string,
+      lectureCount: r.lecture_count as number,
+    }))
+    .sort((a, b) => termRank(b.term) - termRank(a.term) || a.courseNumber.localeCompare(b.courseNumber));
+}
+
+export async function getTutorCourse(id: string): Promise<TutorCourse | null> {
+  const courses = await listTutorCourses();
+  return courses.find((c) => c.id === id) ?? null;
+}
+
+export type LimitCheck =
+  | { ok: true }
+  | { ok: false; reason: "per_minute" | "per_day" | "budget"; message: string };
+
+/**
+ * Burst limit counts every request; the daily quota counts only answered
+ * questions (refusals and "not covered" are free, per the agreed policy).
+ * The global budget switch sums today's recorded cost across all users.
+ */
+export async function checkLimits(userId: string): Promise<LimitCheck> {
+  const client = db();
+  const now = Date.now();
+  const minuteAgo = new Date(now - 60_000).toISOString();
+  const dayStart = new Date();
+  dayStart.setUTCHours(0, 0, 0, 0);
+
+  const [burst, daily, spend] = await Promise.all([
+    client.from("tutor_usage").select("id", { count: "exact", head: true }).eq("user_id", userId).gte("created_at", minuteAgo),
+    client
+      .from("tutor_usage")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", userId)
+      .eq("outcome", "answered")
+      .gte("created_at", dayStart.toISOString()),
+    client.from("tutor_usage").select("cost_usd").gte("created_at", dayStart.toISOString()),
+  ]);
+  for (const r of [burst, daily, spend]) if (r.error) throw new Error(`tutor_usage: ${r.error.message}`);
+
+  if ((burst.count ?? 0) >= TUTOR.perUserPerMinute) {
+    return { ok: false, reason: "per_minute", message: "You're asking quickly. Please wait a minute and try again." };
+  }
+  if ((daily.count ?? 0) >= TUTOR.perUserPerDay) {
+    return {
+      ok: false,
+      reason: "per_day",
+      message: `You've reached today's limit of ${TUTOR.perUserPerDay} questions. It resets at midnight UTC.`,
+    };
+  }
+  const spent = (spend.data ?? []).reduce((s, r) => s + Number(r.cost_usd ?? 0), 0);
+  if (spent >= TUTOR.dailyBudgetUsd) {
+    return { ok: false, reason: "budget", message: "The tutor is unavailable for the rest of today. Please try again tomorrow." };
+  }
+  return { ok: true };
+}
+
+export async function retrieve(
+  tutorCourseId: string,
+  question: string,
+): Promise<{ chunks: RetrievedChunk[]; embeddingTokens: number }> {
+  const { vector, tokens } = await embedOne(question);
+  const { data, error } = await db().rpc("match_tutor_chunks", {
+    query_embedding: toVectorLiteral(vector),
+    filter_tutor_course_id: tutorCourseId,
+    match_count: TUTOR.matchCount,
+  });
+  if (error) throw new Error(`match_tutor_chunks: ${error.message}`);
+  return { chunks: (data ?? []) as RetrievedChunk[], embeddingTokens: tokens };
+}
+
+export function costUsd(u: { inputTokens: number; outputTokens: number; embeddingTokens: number }): number {
+  return (
+    (u.inputTokens / 1e6) * TUTOR.inputPricePerMillion +
+    (u.outputTokens / 1e6) * TUTOR.outputPricePerMillion +
+    (u.embeddingTokens / 1e6) * EMBEDDING.pricePerMillion
+  );
+}
+
+/** Numbers only: never the question or answer text. Failures are logged, not thrown. */
+export async function logUsage(row: {
+  userId: string;
+  tutorCourseId: string | null;
+  outcome: "answered" | "not_covered" | "refused" | "error";
+  model?: string | null;
+  inputTokens?: number;
+  outputTokens?: number;
+  embeddingTokens?: number;
+  topSimilarity?: number | null;
+  latencyMs?: number;
+}): Promise<void> {
+  const inputTokens = row.inputTokens ?? 0;
+  const outputTokens = row.outputTokens ?? 0;
+  const embeddingTokens = row.embeddingTokens ?? 0;
+  const { error } = await db()
+    .from("tutor_usage")
+    .insert({
+      user_id: row.userId,
+      tutor_course_id: row.tutorCourseId,
+      outcome: row.outcome,
+      model: row.model ?? null,
+      input_tokens: inputTokens,
+      output_tokens: outputTokens,
+      embedding_tokens: embeddingTokens,
+      cost_usd: costUsd({ inputTokens, outputTokens, embeddingTokens }).toFixed(6),
+      top_similarity: row.topSimilarity ?? null,
+      latency_ms: row.latencyMs ?? null,
+    });
+  if (error) console.error(JSON.stringify({ tag: "tutor_usage_log_failed", message: error.message }));
+}

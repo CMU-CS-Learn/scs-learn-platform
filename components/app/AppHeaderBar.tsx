@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowLeft, ChevronDown, GraduationCap, LogOut, UserRound, BookOpen, ShieldCheck } from "lucide-react";
+import { ArrowLeft, ChevronDown, GraduationCap, LogOut, UserRound, BookOpen, ShieldCheck, Sparkles } from "lucide-react";
 import { signOut } from "@/lib/auth/actions";
 
 export default function AppHeaderBar({
@@ -76,6 +76,16 @@ export default function AppHeaderBar({
         )}
 
         <div className="ml-auto flex items-center gap-2">
+          {mode === "learning" && (
+            <Link
+              href="/student/tutor"
+              className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold text-primary btn-fill-gray-100"
+            >
+              <Sparkles size={15} />
+              <span className="hidden sm:inline">AI Tutor</span>
+              <span className="sr-only sm:hidden">AI Tutor</span>
+            </Link>
+          )}
           {backHref && (
             <Link
               href={backHref}

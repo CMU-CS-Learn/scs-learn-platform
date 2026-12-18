@@ -179,7 +179,7 @@ export async function analyzeBundle(
     : "";
   const instructions = `You are preparing a programming assignment for "${ctx.course.title}" so a grading engine can later grade student submissions in a sandboxed container with no network.
 
-A code bundle was found ${bundle.kind === "archive" ? "as an archive" : "as a repository/folder"} named "${bundle.name}" (${bundle.url}), ${bundle.context}.
+A code bundle was found ${bundle.kind === "archive" ? "as an archive" : bundle.kind === "file" ? "as a single code file" : "as a repository/folder"} named "${bundle.name}" (${bundle.url}), ${bundle.context}.
 ${repo}
 ${describeManifest(manifest)}
 
@@ -367,6 +367,54 @@ async function alreadyStored(courseId: string): Promise<Set<string>> {
   return new Set((data ?? []).map((r) => r.source_ref as string));
 }
 
+/**
+ * The lesson that is an assignment's handout becomes a "programming" lesson
+ * (handout + submission box). Only when the handout is the lesson's own file
+ * - a lecture that merely holds it among other files stays as it is - and
+ * never over a quiz or an LTI/Cogniterra activity.
+ */
+async function makeProgrammingLesson(lessonId: string, writeupRef: string): Promise<string | null> {
+  const supabase = createServiceClient();
+  const { data: lesson } = await supabase.from("lessons").select("type, source_drive_file_id").eq("id", lessonId).maybeSingle();
+  if (!lesson || lesson.source_drive_file_id !== writeupRef || !["lesson", "external"].includes(lesson.type as string)) return null;
+  const { count } = await supabase.from("lti_links").select("*", { count: "exact", head: true }).eq("lesson_id", lessonId);
+  if (count) return null;
+  const { error } = await supabase.from("lessons").update({ type: "programming" }).eq("id", lessonId);
+  if (!error) return null;
+  return /lessons_type_check/.test(error.message)
+    ? "Assignments were saved as external lessons: run supabase/migrations/add-programming-lesson-type.sql, then import again to make them programming assignments."
+    : `Couldn't make a lesson a programming assignment: ${error.message}`;
+}
+
+/**
+ * Brings already-stored assignments up to date with the course's lessons:
+ * one whose lesson was deleted (lesson_id set null) is re-linked to the
+ * lesson now holding its writeup, and each linked handout lesson is made a
+ * programming lesson. Returns a problem to report, if any.
+ */
+async function syncStoredAssignments(courseId: string): Promise<string | null> {
+  const supabase = createServiceClient();
+  const { data: stored } = await supabase
+    .from("programming_assignments")
+    .select("id, lesson_id, writeup_source_ref")
+    .eq("course_id", courseId)
+    .not("writeup_source_ref", "is", null);
+  if (!stored || stored.length === 0) return null;
+  const orphans = stored.filter((a) => !a.lesson_id);
+  const relinked = await lessonsForWriteups(courseId, orphans.map((o) => o.writeup_source_ref as string));
+  for (const assignment of stored) {
+    let lessonId = assignment.lesson_id as string | null;
+    if (!lessonId) {
+      lessonId = relinked.get(assignment.writeup_source_ref as string) ?? null;
+      if (!lessonId) continue;
+      await supabase.from("programming_assignments").update({ lesson_id: lessonId }).eq("id", assignment.id);
+    }
+    const problem = await makeProgrammingLesson(lessonId, assignment.writeup_source_ref as string);
+    if (problem) return problem;
+  }
+  return null;
+}
+
 export async function importProgrammingAssignments(input: {
   ctx: ImportContext;
   courseId: string;
@@ -385,6 +433,11 @@ export async function importProgrammingAssignments(input: {
     result.warnings.push(`Programming assignments were not imported: ${error instanceof Error ? error.message : error}`);
     return result;
   }
+  const syncProblem = await syncStoredAssignments(input.courseId).catch((error) => {
+    console.warn("programming: couldn't update stored assignments:", error);
+    return null;
+  });
+  if (syncProblem) result.warnings.push(syncProblem);
   const fresh = input.bundles.filter((b) => !existing.has(b.id));
   result.skippedExisting = input.bundles.length - fresh.length;
   if (fresh.length > MAX_BUNDLES) result.warnings.push(`Only the first ${MAX_BUNDLES} of ${fresh.length} code bundles were looked at.`);
@@ -415,6 +468,9 @@ export async function importProgrammingAssignments(input: {
       if (analysis.role === "not_an_assignment") {
         result.notAssignments += 1;
         console.log(`programming: "${bundle.name}" is not an assignment: ${analysis.notAssignmentReason}`);
+        // Planned as a programming lesson from its handout; it's ordinary graded work after all.
+        const handoutLesson = bundle.writeupFileIds[0] ? writeupLessons.get(bundle.writeupFileIds[0]) : undefined;
+        if (handoutLesson) await supabase.from("lessons").update({ type: "external" }).eq("id", handoutLesson).eq("type", "programming");
         return;
       }
 
@@ -475,6 +531,8 @@ export async function importProgrammingAssignments(input: {
         .select("id")
         .single();
       if (error || !assignment) throw new Error(error?.message ?? "insert failed");
+      const retypeProblem = lessonId && writeupId ? await makeProgrammingLesson(lessonId, writeupId) : null;
+      if (retypeProblem && !result.warnings.includes(retypeProblem)) result.warnings.push(retypeProblem);
 
       const { error: artifactError } = await supabase.from("autograder_artifacts").insert({
         assignment_id: assignment.id,

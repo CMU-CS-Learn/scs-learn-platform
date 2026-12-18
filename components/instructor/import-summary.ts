@@ -15,3 +15,11 @@ export function programmingSummary(programming: ImportResult["programming"]): st
   if (programming.warnings.length > 0) parts.push(...programming.warnings);
   return parts.length > 0 ? `\n\n${parts.join("\n")}` : "";
 }
+
+/** Units that miss the learner-first unit template, for the import summary. */
+export function unitCheckSummary(lines: string[]): string {
+  if (lines.length === 0) return "";
+  const shown = lines.slice(0, 6).map((line) => `- ${line}`).join("\n");
+  const more = lines.length > 6 ? `\n- …and ${lines.length - 6} more (see the server log)` : "";
+  return `\n\n${lines.length} unit${lines.length === 1 ? "" : "s"} need${lines.length === 1 ? "s" : ""} a TA's look:\n${shown}${more}`;
+}

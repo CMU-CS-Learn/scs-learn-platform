@@ -6,6 +6,7 @@ import {
   moveFinalReviewUnitsToEnd,
   normalizeUnitOutline,
   planFromClassification,
+  markProgrammingWriteups,
   type LessonPlan,
 } from "./plan.ts";
 import type { FileCategory, PlanUnit, SourceFile, StagedFile } from "./types.ts";
@@ -205,3 +206,38 @@ describe("planFromClassification", () => {
     assert.deepEqual(plan.duplicatesBySurvivorId.get("slides"), ["notes"]);
   });
 });
+
+describe("markProgrammingWriteups", () => {
+  it("makes a code bundle's handout a programming assignment and leaves real quizzes alone", () => {
+    const quiz = (f: SourceFile) => ({
+      title: f.name, file: f, extraFiles: [], category: "homework" as FileCategory, topicSummary: "", kind: "quiz" as "quiz" | "external" | "programming", questions: [],
+    });
+    const plan = {
+      units: [{ ...unit("Labs"), assessments: [quiz(file("lab1", "lab01.md", "text/markdown")), quiz(file("hw1", "hw1.pdf"))] }],
+      scaffolded: false,
+      duplicatesBySurvivorId: new Map<string, string[]>(),
+      unclassified: [],
+    };
+    assert.deepEqual(markProgrammingWriteups(plan, new Set(["lab1"])), ["lab01.md"]);
+    assert.deepEqual(plan.units[0]!.assessments.map((a) => [a.file.id, a.kind]), [["lab1", "programming"], ["hw1", "quiz"]]);
+  });
+});
+describe("markProgrammingWriteups splitting", () => {
+  it("splits a programming handout out of the written quiz it was grouped with", () => {
+    const hw1 = file("hw1", "hw1.pdf");
+    const prog = file("hw1p", "hw1-prog.pdf");
+    const key = file("key", "hw1-solutions.pdf");
+    const written = { title: "Hw1", file: hw1, extraFiles: [prog, key], category: "homework" as FileCategory, topicSummary: "", kind: "quiz" as "quiz" | "external" | "programming", questions: [] };
+    const later = { ...written, title: "Hw2", file: file("hw2", "hw2.pdf"), extraFiles: [] };
+    const plan = { units: [{ title: "U", lessons: [], assessments: [written, later] }], scaffolded: false, duplicatesBySurvivorId: new Map(), unclassified: [] };
+
+    const marked = markProgrammingWriteups(plan, new Set(["hw1p"]), new Map([["hw1p", "Hw1 programming: functions"]]));
+    assert.deepEqual(marked, ["Hw1 programming: functions"]);
+    assert.deepEqual(plan.units[0]!.assessments.map((a) => [a.title, a.kind, a.file.id, a.extraFiles.map((f) => f.id)]), [
+      ["Hw1", "quiz", "hw1", ["key"]],
+      ["Hw1 programming: functions", "programming", "hw1p", []],
+      ["Hw2", "quiz", "hw2", []],
+    ]);
+  });
+});
+

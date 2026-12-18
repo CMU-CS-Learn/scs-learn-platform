@@ -1,5 +1,7 @@
+import { parseCheckpoints } from "@/lib/lesson/checkpoints";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
+import { STUDENT_VISIBLE_COLUMNS, toStudentView } from "@/lib/programming/student-view";
 import { getLaunchingUser } from "@/lib/lti/config";
 import { cogniterraLessonUrl } from "@/lib/cogniterra/client";
 import { fetchLessonCompletionsForLessons } from "@/lib/student/data/lesson-progress";
@@ -199,24 +201,10 @@ async function fetchProgrammingByLessonId(lessonIds: string[]): Promise<Map<stri
   try {
     const { data, error } = await createServiceClient()
       .from("programming_assignments")
-      .select("id, lesson_id, title, language, submission, points, score_categories, starter_storage_path")
+      .select(STUDENT_VISIBLE_COLUMNS)
       .in("lesson_id", lessonIds);
     if (error) throw new Error(error.message);
-    return new Map(
-      (data ?? []).map((row) => [
-        row.lesson_id as string,
-        {
-          id: row.id as string,
-          title: row.title as string,
-          language: row.language as string | null,
-          submission: row.submission as ProgrammingAssignmentStatus["submission"],
-          points: row.points as number | null,
-          scoreCategories: (row.score_categories as ProgrammingAssignmentStatus["scoreCategories"]) ?? [],
-          hasStarterFiles: Boolean(row.starter_storage_path),
-          acceptingSubmissions: false,
-        },
-      ])
-    );
+    return new Map((data ?? []).map((row) => [row.lesson_id as string, toStudentView(row)]));
   } catch (error) {
     console.warn("Skipping programming assignments (add-programming-assignments.sql likely not run yet):", error);
     return new Map();
@@ -283,10 +271,11 @@ function toLesson(
       kind: block.kind,
       title: block.title,
       renderMode: block.render_mode,
-      bodyHtml: block.body_html,
+      bodyHtml: block.kind === "video" ? null : block.body_html,
       renderedImageUrls: block.rendered_image_urls,
       pdfUrl: pdfUrlForBlock(block, row.attachments),
       videoUrl: block.video_url,
+      checkpoints: block.kind === "video" ? parseCheckpoints(block.body_html) : null,
       questions: block.question_groups
         ? [...block.question_groups.questions].sort((a, b) => a.position - b.position).map(toQuestion)
         : null,

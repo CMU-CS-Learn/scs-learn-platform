@@ -54,7 +54,8 @@ export async function prepareAssessments(
   plan: CoursePlan,
   stagedById: Map<string, StagedFile>
 ): Promise<void> {
-  const all = plan.units.flatMap((unit) => unit.assessments);
+  // Programming handouts need no questions.
+  const all = plan.units.flatMap((unit) => unit.assessments).filter((assessment) => assessment.kind === "quiz");
   await mapWithConcurrencyLimit(all, EXTRACTION_CONCURRENCY, async (assessment) => {
     assessment.questions = await questionsFor(ctx, assessment, stagedById).catch((error) => {
       console.error(
@@ -68,7 +69,7 @@ export async function prepareAssessments(
 
   for (const unit of plan.units) {
     unit.assessments = unit.assessments.flatMap((assessment) => {
-      if (assessment.questions.length > 0) return [assessment];
+      if (assessment.kind === "programming" || assessment.questions.length > 0) return [assessment];
       if (assessment.category === "assignment" || assessment.category === "homework") {
         return [{ ...assessment, kind: "external" as const }];
       }

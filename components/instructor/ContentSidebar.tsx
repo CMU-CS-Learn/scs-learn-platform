@@ -15,10 +15,11 @@ import {
   FileText,
   CircleHelp,
   ExternalLink,
+  FileCode2,
 } from "lucide-react";
 import { type Unit, type LessonItem } from "@/lib/instructor/mock-data";
 import CourseImportModal from "@/components/instructor/CourseImportModal";
-import { programmingSummary } from "@/components/instructor/import-summary";
+import { programmingSummary, unitCheckSummary } from "@/components/instructor/import-summary";
 import { syncCogniterraAssignments } from "@/lib/instructor/data/cogniterra";
 
 // Same icons as the student sidebar, so both views read alike.
@@ -28,6 +29,9 @@ function LessonIcon({ type }: { type: LessonItem["type"] }) {
   }
   if (type === "external") {
     return <ExternalLink size={14} className="text-gray-500 shrink-0" role="img" aria-label="External activity" />;
+  }
+  if (type === "programming") {
+    return <FileCode2 size={14} className="text-gray-500 shrink-0" role="img" aria-label="Programming assignment" />;
   }
   return <FileText size={14} className="text-gray-500 shrink-0" role="img" aria-label="Lesson" />;
 }
@@ -548,6 +552,8 @@ export default function ContentSidebar({
             failedUnitTitles,
             emptyUnitTitles = [],
             programming,
+            unitChecks = [],
+            transcriptWarnings = [],
           }) => {
             const message = `Imported ${unitIds.length} unit${unitIds.length === 1 ? "" : "s"} and ${lessonIds.length} lesson${
               lessonIds.length === 1 ? "" : "s"
@@ -563,7 +569,7 @@ export default function ContentSidebar({
               emptyUnitTitles.length > 0
                 ? `\n\nNo files matched ${emptyUnitTitles.length === 1 ? "this unit" : "these units"}, so ${emptyUnitTitles.length === 1 ? "it is" : "they are"} empty for now: ${emptyUnitTitles.join(", ")}`
                 : ""
-            }${youtubePlaylistWarning ? `\n\nYouTube playlist: ${youtubePlaylistWarning}` : ""}${programmingSummary(programming)}`;
+            }${youtubePlaylistWarning ? `\n\nYouTube playlist: ${youtubePlaylistWarning}` : ""}${transcriptWarnings.length > 0 ? `\n\nTranscripts:\n${transcriptWarnings.map((w) => `- ${w}`).join("\n")}` : ""}${programmingSummary(programming)}${unitCheckSummary(unitChecks)}`;
             window.alert(message);
             window.location.reload();
           }}

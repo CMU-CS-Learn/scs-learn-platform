@@ -1,6 +1,8 @@
 import type { drive_v3 } from "googleapis";
 import type JSZip from "jszip";
 import type { TextBlock } from "@/lib/ingest/text";
+import type { Cue } from "@/lib/ingest/transcripts";
+import type { VideoCheckpoint } from "@/lib/lesson/checkpoints";
 import type { QuestionChoices, QuestionType } from "@/lib/quiz/types";
 
 // Shapes passed between ingestion stages. The pipeline runs
@@ -69,7 +71,7 @@ export type CodeBundle = {
   name: string;
   /** Where a person can look at it. */
   url: string;
-  kind: "repository" | "folder" | "archive";
+  kind: "repository" | "folder" | "archive" | "file";
   /** Files that link to it or sit beside it: its writeup is usually one of these. */
   writeupFileIds: string[];
   /** Where it was found, e.g. the handout line that links it. */
@@ -177,6 +179,26 @@ export type PlanContentLesson = {
   notesFiles: SourceFile[];
   /** A YouTube lecture placed here when the lesson has no video file. */
   externalVideo: { url: string; title: string } | null;
+  /** Unit skills this lesson teaches (exact strings from PlanUnit.skills). */
+  skills?: string[];
+  /** Ungraded check-your-understanding questions shown right after the lesson. */
+  practice?: GeneratedQuestion[];
+  /** The lecture's transcript, matched to externalVideo, before the lecture is cut into clips. */
+  transcript?: { cues: Cue[]; fileName: string; firstCut: boolean };
+  /** Set when this lesson is one clip of a longer lecture video. */
+  clip?: { startSec: number; endSec: number; keyIdea: string; lectureTitle: string; firstCut: boolean };
+  /** What is said in this lesson's clip: the text practice questions are written from. */
+  transcriptText?: string;
+  /** A whole lecture (or a unit's share of it) played as one video that pauses for questions after each clip. */
+  checkpoints?: VideoCheckpoint[];
+};
+
+/** A question the importer wrote (practice, skill check), not one found in a source file. */
+export type GeneratedQuestion = ExtractedQuestion & {
+  /** The unit skill it checks. */
+  skill: string | null;
+  /** Skill check only: reviews an earlier unit. */
+  review: boolean;
 };
 
 export type ExtractedQuestion = {
@@ -203,14 +225,21 @@ export type PlanAssessment = {
   extraFiles: SourceFile[];
   category: FileCategory;
   topicSummary: string;
-  kind: "quiz" | "external";
+  /** "programming": a code assignment's handout (see markProgrammingWriteups). */
+  kind: "quiz" | "external" | "programming";
   questions: ExtractedQuestion[];
 };
 
 export type PlanUnit = {
   title: string;
+  /** Overview: one or two sentences on what the unit is for. */
+  summary?: string;
+  /** 2-5 "you'll be able to" statements (see unit-template.ts). */
+  skills?: string[];
   lessons: PlanContentLesson[];
-  /** Placed after the unit's content lessons. */
+  /** Generated questions across the unit, between the lessons and the graded work. */
+  skillCheck?: GeneratedQuestion[];
+  /** The unit's capstones: placed after the skill check. */
   assessments: PlanAssessment[];
 };
 

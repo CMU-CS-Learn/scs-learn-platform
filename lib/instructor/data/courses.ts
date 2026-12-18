@@ -1,5 +1,6 @@
 "use server";
 
+import { parseCheckpoints } from "@/lib/lesson/checkpoints";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getTaughtCourseIds, requireCourseInstructor, requireInstructor } from "@/lib/instructor/data/current-instructor";
@@ -132,10 +133,11 @@ function toLessonItem(row: LessonRow): LessonItem {
       kind: block.kind,
       title: block.title,
       renderMode: block.render_mode,
-      bodyHtml: block.body_html,
+      bodyHtml: block.kind === "video" ? null : block.body_html,
       renderedImageUrls: block.rendered_image_urls,
       pdfUrl: pdfUrlForBlock(block, row.attachments),
       videoUrl: block.video_url,
+      checkpoints: block.kind === "video" ? parseCheckpoints(block.body_html) : null,
       questionGroupId: block.question_groups?.id ?? null,
       questions: block.question_groups
         ? [...block.question_groups.questions].sort((a, b) => a.position - b.position).map(toQuestionView)

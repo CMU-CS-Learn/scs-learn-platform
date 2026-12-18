@@ -43,12 +43,21 @@ export type LessonPlan = {
   fileTabFileIds: string[];
   /** Problem set first, then its answer key if separate. */
   quizFileIds: string[];
+  /** Content lessons: which of the unit's skills this lesson teaches. */
+  skills?: string[];
 };
 
-export type UnitLessons = { lessons: LessonPlan[]; unclassified: Unclassified[]; duplicates: Duplicate[] };
+export type UnitLessons = {
+  /** The unit overview (see unit-template.ts). */
+  summary?: string;
+  skills?: string[];
+  lessons: LessonPlan[];
+  unclassified: Unclassified[];
+  duplicates: Duplicate[];
+};
 
 export type Classification = {
-  units: { title: string; order: number; lessons: LessonPlan[] }[];
+  units: { title: string; order: number; lessons: LessonPlan[]; summary?: string; skills?: string[] }[];
   unclassified: Unclassified[];
   duplicates: Duplicate[];
 };
@@ -209,6 +218,7 @@ export function planFromClassification(
 
   const units: PlanUnit[] = [];
   for (const unit of [...classification.units].sort((a, b) => a.order - b.order)) {
+    const skills = cleanSkills(unit.skills ?? []);
     const lessons: PlanContentLesson[] = [];
     const assessments: PlanAssessment[] = [];
 
@@ -237,12 +247,13 @@ export function planFromClassification(
         slideFiles,
         notesFiles,
         externalVideo: null,
+        skills: matchSkills(lesson.skills ?? [], skills),
       });
     }
 
     // An instructor-named unit stays even when empty: a video or a later import may fill it.
     if (lessons.length > 0 || assessments.length > 0 || outline.length > 0) {
-      units.push({ title: unit.title, lessons, assessments });
+      units.push({ title: unit.title, summary: unit.summary?.trim() || undefined, skills, lessons, assessments });
     }
   }
 
@@ -262,9 +273,66 @@ export function planFromClassification(
   };
 }
 
+/** Trimmed, non-empty, no case-insensitive repeats. */
+export function cleanSkills(skills: string[]): string[] {
+  const seen = new Set<string>();
+  return skills
+    .map((skill) => skill.trim().replace(/\s+/g, " "))
+    .filter((skill) => {
+      const key = skill.toLowerCase();
+      if (!skill || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
+/** A lesson's claimed skills, kept only when they are (case-insensitively) one of the unit's, in the unit's spelling. */
+export function matchSkills(claimed: string[], unitSkills: string[]): string[] {
+  const byKey = new Map(unitSkills.map((skill) => [skill.toLowerCase(), skill]));
+  return cleanSkills(claimed).flatMap((skill) => byKey.get(skill.toLowerCase()) ?? []);
+}
+
 /** Every outline unit, in the instructor's order, even ones no file landed in. */
 function alignToOutline(units: PlanUnit[], outline: string[]): PlanUnit[] {
   const byTitle = new Map(units.map((u) => [u.title.toLowerCase(), u]));
   return outline.map((title) => byTitle.get(title.toLowerCase()) ?? { title, lessons: [], assessments: [] });
 }
 
+
+/**
+ * A programming assignment's handout is instructions, not a problem set, but
+ * the structure step files it as a quiz because labs are graded, and the
+ * assessments step would then invent questions from its steps. Mark it a
+ * programming assignment instead: the handout plus the submission box. Only each code bundle's main
+ * writeup counts, so a homework PDF that merely links a repo keeps its
+ * questions.
+ */
+export function markProgrammingWriteups(
+  plan: CoursePlan,
+  writeupFileIds: Set<string>,
+  /** Content-derived titles by file id, for handouts split out of a quiz. */
+  titles: Map<string, string> = new Map()
+): string[] {
+  const marked: string[] = [];
+  for (const unit of plan.units) {
+    unit.assessments = unit.assessments.flatMap((assessment) => {
+      if (assessment.kind === "quiz" && writeupFileIds.has(assessment.file.id)) {
+        assessment.kind = "programming";
+        marked.push(assessment.title);
+        return [assessment];
+      }
+      // "hw1-prog.pdf" grouped with "hw1.pdf" as if it were its answer key: the
+      // written part stays a quiz, the programming part becomes its own assignment.
+      const split = assessment.extraFiles.filter((f) => writeupFileIds.has(f.id));
+      if (split.length === 0 || assessment.kind === "programming") return [assessment];
+      assessment.extraFiles = assessment.extraFiles.filter((f) => !writeupFileIds.has(f.id));
+      const programming = split.map((file): PlanAssessment => {
+        const title = titles.get(file.id) ?? `${assessment.title}: programming`;
+        marked.push(title);
+        return { ...assessment, title, file, extraFiles: [], kind: "programming", questions: [] };
+      });
+      return [assessment, ...programming];
+    });
+  }
+  return marked;
+}

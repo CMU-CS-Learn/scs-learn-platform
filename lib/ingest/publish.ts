@@ -1,9 +1,13 @@
 import type { DriveAssignmentForMatch } from "@/lib/cogniterra/match-lessons";
 import { mapWithConcurrencyLimit } from "@/lib/ingest/concurrency";
 import { renderFile, type BlockDraft } from "@/lib/ingest/render";
+import { escapeHtml } from "@/lib/ingest/text";
+import { mergeClipsIntoCheckpoints } from "@/lib/ingest/checkpoint-lessons";
+import { serializeCheckpoints } from "@/lib/lesson/checkpoints";
 import {
   quizLessonCategory,
   type CoursePlan,
+  type ExtractedQuestion,
   type ImportContext,
   type PlanAssessment,
   type PlanContentLesson,
@@ -58,7 +62,13 @@ async function renderContentLesson(p: PublishContext, lesson: PlanContentLesson)
     linkedFileIds.push(videoStaged.file.id);
   } else if (!videoFile && lesson.externalVideo) {
     drafts.push({
-      block: { kind: "video", title: lesson.externalVideo.title || null, sourceDriveFileId: null, videoUrl: lesson.externalVideo.url },
+      block: {
+        kind: "video",
+        title: lesson.externalVideo.title || null,
+        sourceDriveFileId: null,
+        videoUrl: lesson.externalVideo.url,
+        checkpointsJson: lesson.checkpoints?.length ? serializeCheckpoints(lesson.checkpoints) : null,
+      },
     });
   }
 
@@ -107,15 +117,18 @@ async function linkSourceFiles(p: PublishContext, lessonId: string, fileIds: str
   }
 }
 
-async function writeQuestions(lessonId: string, assessment: PlanAssessment): Promise<void> {
+async function writeQuestions(
+  lessonId: string,
+  { sourceRef, title, questions }: { sourceRef: string; title: string; questions: ExtractedQuestion[] }
+): Promise<void> {
   const group = await addQuestionGroup(lessonId, {
-    sourceDriveFileId: assessment.file.id,
-    title: assessment.title,
+    sourceDriveFileId: sourceRef,
+    title,
     position: 1,
   });
 
   const created = [];
-  for (const question of assessment.questions) {
+  for (const question of questions) {
     created.push(
       await addQuestion(group.id, {
         position: question.position,
@@ -143,10 +156,37 @@ async function writeQuestions(lessonId: string, assessment: PlanAssessment): Pro
   await addLessonBlock(lessonId, {
     kind: "question_group",
     position: 1,
-    title: assessment.title,
-    sourceDriveFileId: assessment.file.id,
+    title,
+    sourceDriveFileId: sourceRef,
     questionGroupId: group.id,
   });
+}
+
+/** The unit template's overview: what the unit is for and what a learner will be able to do. */
+function overviewHtml(unit: PlanUnit): string | null {
+  const skills = unit.skills ?? [];
+  if (!unit.summary && skills.length === 0) return null;
+  return [
+    unit.summary ? `<p>${escapeHtml(unit.summary)}</p>` : "",
+    skills.length > 0 ? `<h3>You'll be able to</h3><ul>${skills.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ul>` : "",
+  ].join("");
+}
+
+/** A generated question set as its own quiz lesson (practice or skill check). */
+async function addGeneratedQuizLesson(
+  unitId: string,
+  position: number,
+  { title, sourceRef, questions }: { title: string; sourceRef: string; questions: ExtractedQuestion[] }
+): Promise<string> {
+  const created = await addLessonFromImport(unitId, {
+    title,
+    type: "quiz",
+    position,
+    sourceDriveFileId: null,
+    contentSource: "blocks",
+  });
+  await writeQuestions(created.id, { sourceRef, title, questions });
+  return created.id;
 }
 
 async function publishUnit(
@@ -164,7 +204,7 @@ async function publishUnit(
   }
   const externalDrafts = new Map<PlanAssessment, BlockDraft | null>();
   for (const assessment of unit.assessments) {
-    if (assessment.kind !== "external") continue;
+    if (assessment.kind === "quiz") continue;
     const staged = p.stagedById.get(assessment.file.id);
     externalDrafts.set(
       assessment,
@@ -172,6 +212,8 @@ async function publishUnit(
     );
   }
 
+  const overview = existingUnit ? null : overviewHtml(unit);
+  const skillCheck = rendered.length > 0 ? (unit.skillCheck ?? []) : [];
   const lessonCount = rendered.length + unit.assessments.length;
   if (lessonCount === 0 && !p.plan.scaffolded) {
     console.warn(`publish: skipping empty unit "${unit.title}"`);
@@ -180,6 +222,19 @@ async function publishUnit(
 
   const unitId = existingUnit?.id ?? (await addUnitFromImport(p.courseCode, unit.title, p.ctx.source.rootRef)).id;
   let position = existingUnit?.maxLessonPosition ?? 0;
+
+  // Template order: overview, each lesson followed by its practice, skill check, graded work.
+  if (overview && lessonCount > 0) {
+    const created = await addLessonFromImport(unitId, {
+      title: "Unit overview",
+      type: "lesson",
+      position: ++position,
+      sourceDriveFileId: null,
+      contentSource: "blocks",
+    });
+    await addLessonBlock(created.id, { kind: "course_notes", position: 1, title: null, sourceDriveFileId: null, bodyHtml: overview });
+    result.lessonIds.push(created.id);
+  }
 
   for (const { lesson, drafts, linkedFileIds } of rendered) {
     const primaryFile = lesson.videoFiles[0] ?? lesson.slideFiles[0] ?? lesson.notesFiles[0];
@@ -193,23 +248,50 @@ async function publishUnit(
     await writeBlocks(created.id, drafts);
     await linkSourceFiles(p, created.id, linkedFileIds);
     result.lessonIds.push(created.id);
+
+    if (lesson.practice?.length) {
+      result.lessonIds.push(
+        await addGeneratedQuizLesson(unitId, ++position, {
+          title: `Practice: ${lesson.title}`,
+          sourceRef: `generated:practice:${primaryFile?.id ?? lesson.title}`,
+          questions: lesson.practice,
+        })
+      );
+    }
+  }
+
+  if (skillCheck.length > 0) {
+    result.lessonIds.push(
+      await addGeneratedQuizLesson(unitId, ++position, {
+        title: `Skill check: ${unit.title}`,
+        sourceRef: `generated:skill-check:${unitId}`,
+        questions: skillCheck,
+      })
+    );
   }
 
   for (const assessment of unit.assessments) {
-    const created = await addLessonFromImport(unitId, {
+    const lessonPatch = {
       title: assessment.title,
-      type: assessment.kind === "quiz" ? "quiz" : "external",
+      type: assessment.kind,
       position: ++position,
       sourceDriveFileId: assessment.file.id,
-      contentSource: "blocks",
+      contentSource: "blocks" as const,
       category: quizLessonCategory(assessment.category),
+    };
+    const created = await addLessonFromImport(unitId, lessonPatch).catch((error: unknown) => {
+      // Before add-programming-lesson-type.sql is run the database only knows external lessons.
+      if (assessment.kind !== "programming" || !/lessons_type_check/.test(String(error))) throw error;
+      console.warn("publish: run supabase/migrations/add-programming-lesson-type.sql - saving a programming assignment as an external lesson for now");
+      return addLessonFromImport(unitId, { ...lessonPatch, type: "external" });
     });
     if (assessment.kind === "quiz") {
-      await writeQuestions(created.id, assessment);
+      await writeQuestions(created.id, { sourceRef: assessment.file.id, title: assessment.title, questions: assessment.questions });
     } else {
       const draft = externalDrafts.get(assessment);
       if (draft) await writeBlocks(created.id, [draft]);
-      result.externalAssignments.push({
+      // Cogniterra matching is for external activities; a programming assignment has its own submission box.
+      if (assessment.kind === "external") result.externalAssignments.push({
         lessonId: created.id,
         title: assessment.title,
         topicSummary: assessment.topicSummary,
@@ -256,6 +338,8 @@ export async function publishPlan(
     externalAssignments: [],
   };
   const existing = p.plan.scaffolded ? await existingUnitsByTitle(p.courseId) : new Map();
+  // Each lecture's clips become one video that pauses for their practice questions.
+  mergeClipsIntoCheckpoints(p.plan.units);
 
   for (const unit of p.plan.units) {
     // One unit's DB hiccup must not discard the rest of the course. Its files

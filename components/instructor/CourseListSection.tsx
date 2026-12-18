@@ -9,7 +9,7 @@ import { getDriveShareEmail, previewImport, runCourseImport, type ImportPreview 
 import { getGoogleOAuthConnectionStatus } from "@/lib/instructor/data/google-oauth";
 import { getCogniterraEnvDefaults } from "@/lib/instructor/data/cogniterra";
 import type { ImportResult } from "@/lib/ingest/run";
-import { programmingSummary } from "@/components/instructor/import-summary";
+import { programmingSummary, unitCheckSummary } from "@/components/instructor/import-summary";
 import CogniterraSetupFields from "@/components/instructor/CogniterraSetupFields";
 import SourceLinksField, { SourceSummary, mayBeDriveImport } from "@/components/instructor/SourceLinksField";
 import type { InstructorCourse } from "@/lib/instructor/mock-data";
@@ -23,12 +23,13 @@ function CreateCourseModal({
   onClose: () => void;
   onCreated: (
     code: string,
-    importResult?: { unitIds: string[]; lessonIds: string[]; youtubePlaylistWarning?: string | null; programming?: ImportResult["programming"] }
+    importResult?: Pick<ImportResult, "unitIds" | "lessonIds" | "youtubePlaylistWarning" | "programming" | "unitChecks" | "transcriptWarnings">
   ) => void;
 }) {
   const [sourceLinks, setSourceLinks] = useState<string[]>([""]);
   const hasLink = sourceLinks.some((l) => l.trim());
   const [playlistUrl, setPlaylistUrl] = useState("");
+  const [transcriptsUrl, setTranscriptsUrl] = useState("");
   const [error, setError] = useState("");
   const [status, setStatus] = useState<CreateStatus>("input");
   const [preview, setPreview] = useState<ImportPreview | null>(null);
@@ -89,6 +90,7 @@ function CreateCourseModal({
           const importResult = await runCourseImport(result.code, {
             sourceLinks,
             youtubeUrl: playlistUrl,
+            transcriptsUrl,
             cogniterra: shouldSaveCogniterra
               ? {
                   cogniterraCourseId: cogniterraCourseId.trim(),
@@ -238,6 +240,25 @@ function CreateCourseModal({
                 </span>
               </label>
 
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-bold text-gray-600">
+                  Lecture transcripts folder (optional)
+                </span>
+                <input
+                  type="url"
+                  value={transcriptsUrl}
+                  onChange={(e) => setTranscriptsUrl(e.target.value)}
+                  placeholder="https://drive.google.com/drive/folders/..."
+                  disabled={status === "scanning" || !playlistUrl.trim()}
+                  className="text-sm border border-gray-200 rounded px-3 py-2 outline-none focus:border-iron-gray disabled:opacity-60"
+                />
+                <span className="text-xs text-gray-500">
+                  A Drive folder of .srt or .vtt captions for the playlist&apos;s lectures. Each lecture is
+                  cut into short clips at its topic changes, with practice questions after each. Needs the
+                  playlist above.
+                </span>
+              </label>
+
               <CogniterraSetupFields
                 cogniterraCourseId={cogniterraCourseId}
                 consumerKey={cogniterraConsumerKey}
@@ -325,13 +346,15 @@ export default function CourseListSection({ courses: initialCourses }: { courses
 
   const handleCreated = (
     code: string,
-    importResult?: { unitIds: string[]; lessonIds: string[]; youtubePlaylistWarning?: string | null; programming?: ImportResult["programming"] }
+    importResult?: Pick<ImportResult, "unitIds" | "lessonIds" | "youtubePlaylistWarning" | "programming" | "unitChecks" | "transcriptWarnings">
   ) => {
     setShowModal(false);
     if (importResult) {
       const message = `Imported ${importResult.unitIds.length} unit${importResult.unitIds.length === 1 ? "" : "s"} and ${importResult.lessonIds.length} lesson${importResult.lessonIds.length === 1 ? "" : "s"}. Review titles and types before publishing.${
         importResult.youtubePlaylistWarning ? `\n\nYouTube playlist: ${importResult.youtubePlaylistWarning}` : ""
-      }${programmingSummary(importResult.programming)}`;
+      }${
+        importResult.transcriptWarnings?.length ? `\n\nTranscripts:\n${importResult.transcriptWarnings.map((w) => `- ${w}`).join("\n")}` : ""
+      }${programmingSummary(importResult.programming)}${unitCheckSummary(importResult.unitChecks ?? [])}`;
       window.alert(message);
     }
     router.push(`/instructor/${code}/edit`);

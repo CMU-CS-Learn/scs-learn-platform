@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { handleTabListKeyDown } from "@/lib/a11y/tabs";
 import LessonTitle from "@/components/lesson/LessonTitle";
+import CheckpointVideo from "@/components/lesson/CheckpointVideo";
+import type { VideoCheckpoint } from "@/lib/lesson/checkpoints";
 
 export type TopicLessonBlock = {
   id: string;
@@ -14,13 +16,24 @@ export type TopicLessonBlock = {
   renderedImageUrls: string[] | null;
   pdfUrl: string | null;
   videoUrl: string | null;
+  /** Video blocks only: ungraded questions the video pauses for. */
+  checkpoints?: VideoCheckpoint[] | null;
 };
 
 type LessonTab = "video" | "files";
 
+/** The embed URL, keeping a clip's start/end (seconds) so a lesson plays only its part of a lecture. */
 function youtubeEmbedUrl(url: string): string | null {
   const watch = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([\w-]+)/);
-  return watch ? `https://www.youtube.com/embed/${watch[1]}` : null;
+  if (!watch) return null;
+  const params = new URLSearchParams(url.split("?")[1] ?? "");
+  const clip = new URLSearchParams();
+  for (const key of ["start", "end"]) {
+    const value = params.get(key);
+    if (value && /^\d+$/.test(value)) clip.set(key, value);
+  }
+  const query = clip.toString();
+  return `https://www.youtube.com/embed/${watch[1]}${query ? `?${query}` : ""}`;
 }
 
 function slideBlockHasContent(block: TopicLessonBlock): boolean {
@@ -96,8 +109,22 @@ function CollapsibleFileItem({
   );
 }
 
+/** A YouTube video's id and the part of it a lesson plays, when the URL sets one. */
+function youtubeClip(url: string): { videoId: string; startSec: number; endSec: number | null } | null {
+  const watch = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([\w-]+)/);
+  if (!watch) return null;
+  const params = new URLSearchParams(url.split("?")[1] ?? "");
+  const seconds = (key: string) => (/^\d+$/.test(params.get(key) ?? "") ? Number(params.get(key)) : null);
+  return { videoId: watch[1]!, startSec: seconds("start") ?? 0, endSec: seconds("end") };
+}
+
 function LessonVideoPanel({ block }: { block: TopicLessonBlock }) {
   if (!block.videoUrl) return null;
+  // Checkpoints, or a clip with an end: the player watches playback (the embed's own `end` is unreliable).
+  const clip = youtubeClip(block.videoUrl);
+  if (clip && (block.checkpoints?.length || clip.endSec !== null)) {
+    return <CheckpointVideo {...clip} title={block.title} checkpoints={block.checkpoints ?? []} />;
+  }
   const embedUrl = youtubeEmbedUrl(block.videoUrl);
 
   return (

@@ -148,12 +148,15 @@ export default function CourseImportModal({
     failedUnitTitles: string[];
     emptyUnitTitles?: string[];
     programming?: ImportResult["programming"];
+    unitChecks?: string[];
+    transcriptWarnings?: string[];
   }) => void;
 }) {
   const [status, setStatus] = useState<Status>("input");
   const [sourceLinks, setSourceLinks] = useState<string[]>([""]);
   const hasLink = sourceLinks.some((l) => l.trim());
   const [playlistUrl, setPlaylistUrl] = useState("");
+  const [transcriptsUrl, setTranscriptsUrl] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [structureMode, setStructureMode] = useState<StructureMode>("ai");
@@ -223,6 +226,7 @@ export default function CourseImportModal({
       const result = await runCourseImport(courseCode, {
         sourceLinks,
         youtubeUrl: playlistUrl,
+        transcriptsUrl,
         cogniterra,
         unitOutline: structureMode === "scaffold" ? cleanUnitNames : undefined,
       });
@@ -330,6 +334,25 @@ export default function CourseImportModal({
                 lectures are split across one playlist per unit, paste the channel link instead
                 and AI checks all of its playlists. Either way, it matches each video to the
                 lecture topic it belongs to.
+              </span>
+            </label>
+
+            <label className="flex flex-col gap-1 mb-4">
+              <span className="text-xs font-bold text-gray-600">
+                Lecture transcripts folder (optional)
+              </span>
+              <input
+                type="url"
+                value={transcriptsUrl}
+                onChange={(e) => setTranscriptsUrl(e.target.value)}
+                placeholder="https://drive.google.com/drive/folders/..."
+                disabled={status === "scanning" || !playlistUrl.trim()}
+                className="w-full border border-gray-300 rounded px-3 py-2 text-sm disabled:opacity-60"
+              />
+              <span className="text-xs text-gray-500">
+                A Drive folder of .srt or .vtt captions for the playlist&apos;s lectures (a folder with one
+                subfolder per course works too). Each lecture is cut into short clips at its topic
+                changes, with practice questions after each. Needs the playlist above.
               </span>
             </label>
 

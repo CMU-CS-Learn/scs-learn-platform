@@ -10,6 +10,7 @@ import {
   type Unclassified,
   type UnitLessons,
 } from "@/lib/ingest/plan";
+import { UNIT_TEMPLATE } from "@/lib/ingest/unit-template";
 import {
   isGradedCategory,
   type CoursePlan,
@@ -81,6 +82,8 @@ const SCAFFOLD_SCHEMA = {
 const UNIT_LESSONS_SCHEMA = {
   type: "object",
   properties: {
+    summary: { type: "string" },
+    skills: { type: "array", items: { type: "string" } },
     lessons: {
       type: "array",
       items: {
@@ -93,8 +96,9 @@ const UNIT_LESSONS_SCHEMA = {
           contentFileIds: { type: "array", items: { type: "string" } },
           fileTabFileIds: { type: "array", items: { type: "string" } },
           quizFileIds: { type: "array", items: { type: "string" } },
+          skills: { type: "array", items: { type: "string" } },
         },
-        required: ["title", "order", "type", "videoFileIds", "contentFileIds", "fileTabFileIds", "quizFileIds"],
+        required: ["title", "order", "type", "videoFileIds", "contentFileIds", "fileTabFileIds", "quizFileIds", "skills"],
         additionalProperties: false,
       },
     },
@@ -113,7 +117,7 @@ const UNIT_LESSONS_SCHEMA = {
       },
     },
   },
-  required: ["lessons", "unclassified", "duplicates"],
+  required: ["summary", "skills", "lessons", "unclassified", "duplicates"],
   additionalProperties: false,
 };
 
@@ -162,6 +166,13 @@ async function groupIntoUnits(
     content: `You are grouping a flat list of ${wording.files} into course units for "${course.title}" (${course.department}). Folder layout is NOT authoritative — instructors dump materials in arbitrary folders. Use each file's content-derived title, category, and topicSummary to decide grouping. "folderPathHint" is only a weak cohesion signal when topics are otherwise ambiguous.
 
 Build **units** — coherent topics for the semester (typically ~8–20, not one unit per file). Cross-folder files on the same topic belong in the same unit. Do not decide lesson-level structure within a unit yet — just which files belong together.
+
+Every unit follows one learner-first template: it teaches ${UNIT_TEMPLATE.skills.min}-${UNIT_TEMPLATE.skills.max} related skills through about ${UNIT_TEMPLATE.segments.min}-${UNIT_TEMPLATE.segments.max} teaching items (lectures, notes, readings, guided labs), then tests them with at most ${UNIT_TEMPLATE.maxCapstones} graded items (homework, quiz, lab, programming assignment). So:
+- Never make a unit out of graded work alone (a lone lab, homework set or exam). Put graded work in the unit whose teaching material covers the skills it needs.
+- A step-by-step tutorial lab counts as teaching material; an independent assignment counts as graded work.
+- A unit with far more skills or teaching items than the template is probably two units; a unit with a single short lecture probably belongs with its neighbour.
+- Title each unit by what a learner can do or understand after it ("Writing your own functions", "Streaming data with Kafka"), never by its slot in the calendar ("Week 4", "Lecture 5").
+- Course logistics (syllabus, office hours, grading policy, due-date calendars) are not unit content: put them in unclassified.
 
 Rules:
 - Every driveFileId you place must appear in the input list. Never invent IDs.
@@ -237,7 +248,11 @@ async function buildUnitLessons(
     schema: UNIT_LESSONS_SCHEMA,
     content: `You are building lesson-level structure for one unit, "${unitTitle}", of "${course.title}" (${course.department}). These files were already grouped into this unit; your job is only to decide the lessons within it.
 
-Build:
+First, the unit's overview:
+- summary: one or two plain sentences telling a learner what this unit is for and why it matters. No course logistics.
+- skills: ${UNIT_TEMPLATE.skills.min}-${UNIT_TEMPLATE.skills.max} short "you'll be able to…" statements of what a learner can do after this unit, drawn from what the files actually teach (e.g. "Return a value from a function instead of printing it"). Each starts with a verb. No more than ${UNIT_TEMPLATE.skills.max}.
+
+Then build:
 1. **Content lessons** (type "lesson") — one lesson per teaching topic inside this unit. Bundle related materials into ONE lesson:
    - videoFileIds: lecture recordings / docs whose purpose is a video link (Lesson Content tab).
    - contentFileIds: notes, readings, handouts, transcripts to show as lesson content (HTML notes under Lesson Content).
@@ -246,6 +261,7 @@ Build:
 2. **Quiz lessons** (type "quiz") — homework, exams, practice problem sets. Put assessment files in quizFileIds. Prefer a PDF (or other fully readable format) as the first quizFileId when the same set exists in multiple formats; list other formats of that same set under "duplicates" pointing at that survivor. If a separate file is the answer key / solutions / rubric for that same problem set (e.g. "HW3_solutions.pdf" alongside "HW3.pdf"), put it in quizFileIds too, AFTER the problem file — it is a different document, not a format duplicate, so it does NOT go in "duplicates". Leave video/content/fileTab arrays empty for quizzes. Leave quizFileIds empty for content lessons.
 
 Rules:
+- skills on each content lesson: the unit skills (copied exactly from your skills list) that lesson teaches. Every unit skill should be taught by at least one content lesson. Quiz lessons: empty skills.
 - Every driveFileId you place must appear in the input list. Never invent IDs.
 - Each file ID appears in at most one lesson role array (or in duplicates / unclassified).
 - Duplicates: same lecture/assignment saved as both .pptx and .pdf (etc.) — keep ONE survivor in a lesson array; put the rest in "duplicates" with duplicateOfDriveFileId pointing at the survivor. Prefer PDF when choosing among equivalent formats. A solutions/answer-key file is never a duplicate of its problem file — group it in quizFileIds instead (see above).
@@ -257,7 +273,13 @@ Rules:
 Files (JSON):
 ${JSON.stringify(files, null, 2)}`,
   });
-  return { lessons: parsed.lessons ?? [], unclassified: parsed.unclassified ?? [], duplicates: parsed.duplicates ?? [] };
+  return {
+    summary: parsed.summary ?? "",
+    skills: parsed.skills ?? [],
+    lessons: parsed.lessons ?? [],
+    unclassified: parsed.unclassified ?? [],
+    duplicates: parsed.duplicates ?? [],
+  };
 }
 
 async function classifyWithAi(
@@ -310,7 +332,13 @@ async function classifyWithAi(
   });
 
   return {
-    units: results.map(({ unit, plan }) => ({ title: unit.title, order: unit.order, lessons: plan.lessons })),
+    units: results.map(({ unit, plan }) => ({
+      title: unit.title,
+      order: unit.order,
+      lessons: plan.lessons,
+      summary: plan.summary,
+      skills: plan.skills,
+    })),
     unclassified: [...grouping.unclassified, ...results.flatMap((r) => r.plan.unclassified)],
     duplicates: results.flatMap((r) => r.plan.duplicates),
   };

@@ -82,6 +82,8 @@ export type CourseImportOptions = {
   sourceLinks: string[];
   /** A YouTube playlist or channel whose videos are matched to lectures. */
   youtubeUrl?: string;
+  /** A Drive folder of .srt/.vtt lecture transcripts for the playlist's lectures. */
+  transcriptsUrl?: string;
   cogniterra?: CogniterraSetupInput;
   /**
    * Scaffolded import: the instructor's own unit names, in order. AI only
@@ -108,6 +110,7 @@ export async function runCourseImport(courseCode: string, options: CourseImportO
       courseCode,
       sourceLinks: options.sourceLinks,
       youtubeUrl: options.youtubeUrl?.trim() || null,
+      transcriptsUrl: options.transcriptsUrl?.trim() || null,
       outline: normalizeUnitOutline(options.unitOutline),
       cogniterra: options.cogniterra,
     });

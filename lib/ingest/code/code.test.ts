@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 import { readArchive, zipFiles } from "./archive.ts";
 import { detectGrader, parseAutolabYaml } from "./detect.ts";
-import { assignmentFolder } from "./layout.ts";
+import { assignmentFolder, codeStem, pairHandout } from "./layout.ts";
 
 /** A minimal ustar archive. */
 function tar(files: { path: string; content: string }[]): Buffer {
@@ -126,5 +126,25 @@ describe("assignmentFolder", () => {
     assert.equal(assignmentFolder("Assignments/HW1/test.py"), "Assignments/HW1");
     assert.equal(assignmentFolder("main.py"), "");
     assert.equal(assignmentFolder("labs/shared.py"), "labs");
+  });
+});
+
+describe("pairHandout", () => {
+  const files = ["hw1.pdf", "hw1-prog.pdf", "hw10.pdf", "hw6_battleship.pdf", "hw6_general.pdf", "check2-prog.pdf", "check2.pdf", "notes.html"].map((name) => ({ id: name, name }));
+
+  it("pairs a starter file with its programming handout over the written one", () => {
+    assert.equal(pairHandout("hw1.py", files)?.name, "hw1-prog.pdf");
+    assert.equal(pairHandout("check2.py", files)?.name, "check2-prog.pdf");
+  });
+
+  it("pairs a starter archive with the handout of the same name", () => {
+    assert.equal(codeStem("hw6_battleship_starter.zip"), "hw6_battleship");
+    assert.equal(pairHandout("hw6_battleship_starter.zip", files)?.name, "hw6_battleship.pdf");
+  });
+
+  it("never pairs across numbers or with nothing alike", () => {
+    assert.equal(pairHandout("hw1.py", files.filter((f) => !f.name.startsWith("hw1"))), null);
+    assert.equal(pairHandout("hw3.py", files), null);
+    assert.equal(pairHandout("grader.py", files), null);
   });
 });

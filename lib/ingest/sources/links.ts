@@ -10,7 +10,8 @@ import {
 import { extractYoutubeVideoId, youtubeWatchUrl } from "@/lib/google/youtube";
 import { mapWithConcurrencyLimit } from "@/lib/ingest/concurrency";
 import { openDriveSource } from "@/lib/ingest/sources/drive";
-import { ARCHIVE_EXTENSIONS } from "@/lib/ingest/code/archive";
+import { ARCHIVE_EXTENSIONS, zipFiles } from "@/lib/ingest/code/archive";
+import { CODE_FILE, pairHandout } from "@/lib/ingest/code/layout";
 import { githubRepoBundle, MAX_REPO_SIZE_KB } from "@/lib/ingest/sources/github-api";
 import { safeFetch } from "@/lib/ingest/sources/http";
 import { driveFolderIdFromUrl, fileNameFromUrl, githubBlobRef, googleFileRef, mimeTypeForPath } from "@/lib/ingest/sources/urls";
@@ -87,6 +88,9 @@ export type LinkCollector = ReturnType<typeof createLinkCollector>;
  * when it needs Drive API calls); finish() resolves the queued ones. fetch()
  * serves every file this collector created.
  */
+/** Server pages that CODE_FILE would mistake for code (.php, .js-built routes are pages, not starter files). */
+const PAGE_LIKE = /\.(php|aspx?|jsp)$/i;
+
 export function createLinkCollector(options: { maxFiles: number }) {
   const files = new Map<string, SourceFile>();
   const fetchers = new Map<string, Fetcher>();
@@ -240,6 +244,24 @@ export function createLinkCollector(options: { maxFiles: number }) {
       return "file";
     }
 
+    // A single starter file linked from a page (hw1.py beside hw1-prog.pdf): a one-file code bundle.
+    const codeFileName = url.pathname.split("/").pop() ?? "";
+    if (CODE_FILE.test(codeFileName) && !PAGE_LIKE.test(codeFileName)) {
+      addCode({
+        id: `web:${url.href}`,
+        name: codeFileName,
+        url: url.href,
+        kind: "file",
+        writeupFileIds: from ? [from] : [],
+        context: shorten(link.context || link.text, 160),
+        async download() {
+          const bytes = await download(url.href);
+          return bytes ? { bytes: await zipFiles([{ path: codeFileName, bytes }]), fileName: `${codeFileName}.zip` } : null;
+        },
+      });
+      return "file";
+    }
+
     const mimeType = mimeTypeForPath(url.pathname);
     if (mimeType && mimeType !== "text/html") {
       addFile(
@@ -348,7 +370,13 @@ export function createLinkCollector(options: { maxFiles: number }) {
     /** Adds a file the caller found itself (a crawled page), with its own fetcher. */
     addFile,
     files: () => [...files.values()],
-    code: () => [...code.values()],
+    // A bundle's writeup is the handout named like it (hw1.py -> hw1-prog.pdf), ahead of the page that linked it.
+    code: () =>
+      [...code.values()].map((bundle) => {
+        const handout = pairHandout(bundle.name, [...files.values()]);
+        if (handout) bundle.writeupFileIds = [handout.id, ...bundle.writeupFileIds.filter((id) => id !== handout.id)];
+        return bundle;
+      }),
     warnings: () => warnings,
     fetch: (file: SourceFile, format: FetchFormat) => fetchers.get(file.id)?.(format) ?? Promise.resolve(null),
   };

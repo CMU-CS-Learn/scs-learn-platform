@@ -164,6 +164,28 @@ export async function classificationContent(
 }
 
 /**
+ * A teaching file's text, for writing practice questions about it. Text
+ * layers only (no PDF pages as images), so a 100-slide lecture stays cheap.
+ * Empty when nothing is readable: a video, or a scanned PDF.
+ */
+export async function teachingText(ctx: ImportContext, file: SourceFile, resolved: ResolvedFile): Promise<string> {
+  const pdfText = async (pdfBase64: string | null) =>
+    pdfBase64 ? (await extractPdfLines(pdfBase64).catch(() => [] as string[])).join("\n") : "";
+  switch (resolved.kind) {
+    case "pdf":
+      return pdfText(resolved.pdfBase64);
+    case "google_slides":
+      return pdfText(await fetchPdfBase64(ctx, file));
+    case "pptx":
+      return slidesAsText(resolved.slides, "");
+    case "document_text":
+      return blocksAsText(resolved.blocks).join("\n\n");
+    default:
+      return "";
+  }
+}
+
+/**
  * The whole file for question extraction: the PDF when there is one, plus the
  * document text for Docs so small OCR gaps don't hide problems.
  */

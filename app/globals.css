@@ -215,6 +215,52 @@ body {
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 1px 1px rgb(0 0 0 / 0.04);
 }
 
+/* Assignment sections (Instructions / Submit / Grading): a full-width strip
+   under the title, louder than .lesson-tab-bar so students find Submit. */
+.assignment-header {
+  padding: 1.5rem 2rem 0;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.assignment-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.assignment-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  padding: 0.75rem 1.25rem;
+  margin-bottom: -1px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: var(--color-iron-gray);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.15s, border-color 0.15s, background-color 0.15s;
+}
+
+.assignment-tab:hover {
+  color: #000000;
+  background: #f9fafb;
+}
+
+.assignment-tab.is-active {
+  color: var(--color-primary);
+  border-bottom-color: var(--color-primary);
+}
+
+.assignment-tab:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
 .lesson-tab-panel {
   width: 100%;
   padding: 1.25rem 2rem 1.75rem;

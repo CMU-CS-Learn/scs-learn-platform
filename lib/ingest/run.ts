@@ -3,12 +3,15 @@ import { prepareAssessments } from "@/lib/ingest/assessments";
 import { classifyFiles } from "@/lib/ingest/classify";
 import { mapWithConcurrencyLimit } from "@/lib/ingest/concurrency";
 import { resolveFile } from "@/lib/ingest/normalize";
+import { addPracticeAndSkillChecks } from "@/lib/ingest/practice";
 import { publishPlan } from "@/lib/ingest/publish";
 import { importProgrammingAssignments, type ProgrammingImportResult } from "@/lib/ingest/programming";
 import { openSources } from "@/lib/ingest/sources";
-import { moveFinalReviewUnitsToEnd } from "@/lib/ingest/plan";
+import { moveFinalReviewUnitsToEnd, markProgrammingWriteups } from "@/lib/ingest/plan";
 import { buildCoursePlan } from "@/lib/ingest/structure";
 import type { ImportContext, SourceFile } from "@/lib/ingest/types";
+import { clipLecturesWithTranscripts } from "@/lib/ingest/segments";
+import { checkUnit, describeFlags } from "@/lib/ingest/unit-template";
 import { addYoutubeVideosToPlan } from "@/lib/ingest/videos";
 import {
   getCogniterraCourseConfig,
@@ -20,8 +23,10 @@ import {
 import { createClient } from "@/lib/supabase/server";
 
 // The import pipeline, start to finish:
-//   sources -> normalize -> classify -> structure -> videos -> assessments -> publish
-// Everything before publish only builds a CoursePlan in memory.
+//   sources -> normalize -> classify -> structure -> videos -> assessments
+//     -> practice -> unit checks -> publish
+// Everything before publish only builds a CoursePlan in memory. Units follow
+// the learner-first template in unit-template.ts.
 
 /** Sources rate-limit (Drive per user), and a course can hold 1000+ files. */
 const DRIVE_CONCURRENCY = 8;
@@ -31,6 +36,8 @@ export type ImportRequest = {
   /** Drive folders, GitHub repositories and/or course websites, imported as one course. */
   sourceLinks: string[];
   youtubeUrl: string | null;
+  /** A Drive folder of .srt/.vtt lecture transcripts: lectures are cut into short clips. */
+  transcriptsUrl?: string | null;
   /** Instructor's unit names, in order (already normalized). Empty = AI decides units. */
   outline: string[];
   cogniterra?: CogniterraSetupInput;
@@ -49,6 +56,10 @@ export type ImportResult = {
   sourceWarnings?: string[];
   /** Programming assignments stored privately this run (starter code, graders), and any problems. */
   programming?: ProgrammingImportResult;
+  /** One line per unit that misses the unit template, for a TA to fix. */
+  unitChecks?: string[];
+  /** Transcripts that matched no video, lectures left whole, first-cut timing. */
+  transcriptWarnings?: string[];
 };
 
 /**
@@ -192,13 +203,32 @@ export async function runImport(request: ImportRequest): Promise<ImportResult> {
         skipAi: noAi,
       })
     : null;
+  // Lab handouts paired with code are instructions, not quizzes.
+  const mainWriteups = new Set(listing.code.map((bundle) => bundle.writeupFileIds[0]).filter((id): id is string => Boolean(id)));
+  const titles = new Map(kept.map((s) => [s.file.id, s.analysis.title]));
+  for (const title of markProgrammingWriteups(plan, mainWriteups, titles)) console.log(`import: "${title}" is a programming handout - an assignment, not a quiz`);
   // A course-wide review goes last whatever the AI said; an instructor's own order is kept.
   if (!plan.scaffolded) plan.units = moveFinalReviewUnitsToEnd(plan.units);
+  // Lectures with transcripts become short clips; units that got too big split.
+  const transcriptWarnings =
+    request.transcriptsUrl && !noAi
+      ? await clipLecturesWithTranscripts(ctx, plan, request.transcriptsUrl, request.courseCode).catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : String(error);
+          console.error("import: transcripts step failed, lectures stay whole:", message);
+          return [`Couldn't use the transcripts: ${message}`];
+        })
+      : request.youtubeUrl && !noAi
+        ? ["No transcripts folder was given, so lectures were kept as whole videos with no practice questions. Add the folder of .srt/.vtt files to cut them into short clips."]
+        : [];
+  for (const warning of transcriptWarnings) console.warn(`import: ${warning}`);
   for (const item of plan.unclassified) console.log(`import: unclassified "${item.name}" (${item.fileId}): ${item.reason}`);
 
   // 6. Assessments, 7. publish.
   const stagedById = new Map(kept.map((s) => [s.file.id, s]));
   await prepareAssessments(ctx, plan, stagedById);
+  if (!noAi) await addPracticeAndSkillChecks(ctx, plan, stagedById);
+  const unitChecks = describeFlags(plan.units.map((unit, i) => ({ title: unit.title, flags: checkUnit(unit, i) })));
+  for (const line of unitChecks) console.log(`import: unit check - ${line}`);
   const published = await publishPlan({ ctx, courseCode: request.courseCode, courseId: course.id, plan, stagedById, filesById });
 
   // 8. Programming assignments: after publish, so each can point at its writeup's lesson.
@@ -215,5 +245,7 @@ export async function runImport(request: ImportRequest): Promise<ImportResult> {
     emptyUnitTitles: published.emptyUnitTitles,
     sourceWarnings: listing.warnings,
     programming,
+    unitChecks,
+    transcriptWarnings,
   };
 }

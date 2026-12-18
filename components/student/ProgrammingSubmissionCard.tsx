@@ -39,7 +39,14 @@ function checkFiles(files: File[], spec: ProgrammingAssignmentStatus["submission
  * to submit, and an upload box. Submitting stays off until the grading engine
  * exists (assignment.acceptingSubmissions).
  */
-export default function ProgrammingSubmissionCard({ assignment }: { assignment: ProgrammingAssignmentStatus }) {
+export default function ProgrammingSubmissionCard({
+  assignment,
+  getStarterLink = () => getStarterFilesLink(assignment.id),
+}: {
+  assignment: ProgrammingAssignmentStatus;
+  /** Where the Starter files button gets its link; the instructor preview passes its own. */
+  getStarterLink?: () => Promise<string>;
+}) {
   const { submission } = assignment;
   const [files, setFiles] = useState<File[]>([]);
   const [link, setLink] = useState("");
@@ -69,7 +76,7 @@ export default function ProgrammingSubmissionCard({ assignment }: { assignment: 
     setDownloadError(null);
     startDownload(async () => {
       try {
-        window.location.assign(await getStarterFilesLink(assignment.id));
+        window.location.assign(await getStarterLink());
       } catch (error) {
         setDownloadError(error instanceof Error ? error.message : "Couldn't download the starter files.");
       }
@@ -77,17 +84,19 @@ export default function ProgrammingSubmissionCard({ assignment }: { assignment: 
   };
 
   return (
-    <section aria-labelledby={`programming-${assignment.id}`} className="border border-gray-200 rounded-lg p-5 bg-white">
+    <section aria-labelledby={`programming-${assignment.id}`} className="border border-gray-200 p-4 bg-white">
       <div className="flex items-start justify-between gap-4 mb-4">
         <div>
-          <p className="text-xs font-bold uppercase tracking-wide text-gray-500 mb-1">Programming assignment</p>
-          <h2 id={`programming-${assignment.id}`} className="text-lg font-bold">
+          <p className="text-xs text-gray-500 mb-1">
+            Programming assignment
+            {assignment.points != null ? ` · ${formatPoints(assignment.points)} points` : ""}
+          </p>
+          <h2 id={`programming-${assignment.id}`} className="text-lg">
             {assignment.title}
           </h2>
           <p className="text-sm text-gray-500 mt-0.5">
             {[
-              assignment.language,
-              assignment.points != null ? `${formatPoints(assignment.points)} points` : null,
+              assignment.language ? assignment.language.charAt(0).toUpperCase() + assignment.language.slice(1) : null,
               submission.maxSubmissions != null ? `${submission.maxSubmissions} submissions allowed` : null,
             ]
               .filter(Boolean)
@@ -99,7 +108,7 @@ export default function ProgrammingSubmissionCard({ assignment }: { assignment: 
             type="button"
             onClick={downloadStarter}
             disabled={isDownloading}
-            className="shrink-0 inline-flex items-center gap-1.5 text-sm font-bold border border-black px-3 py-2 rounded btn-fill-gray-50 disabled:opacity-50"
+            className="shrink-0 flex items-center gap-1.5 text-sm border border-gray-300 px-3 py-1.5 text-gray-700 btn-fill-gray-50 disabled:opacity-60"
           >
             {isDownloading ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
             Starter files
@@ -113,7 +122,7 @@ export default function ProgrammingSubmissionCard({ assignment }: { assignment: 
       )}
 
       <div className="mb-4">
-        <h3 className="text-xs font-bold text-gray-600 mb-1.5">What to submit</h3>
+        <p className="text-xs text-gray-500 mb-1.5">What to submit</p>
         {submission.isLinkSubmission ? (
           <p className="text-sm text-gray-700">A link (for example, to your repository or deployed service).</p>
         ) : submission.files.length > 0 ? (
@@ -137,7 +146,7 @@ export default function ProgrammingSubmissionCard({ assignment }: { assignment: 
 
       {assignment.scoreCategories.length > 0 && (
         <div className="mb-4">
-          <h3 className="text-xs font-bold text-gray-600 mb-1.5">Graded on</h3>
+          <p className="text-xs text-gray-500 mb-1.5">Graded on</p>
           <ul className="text-sm flex flex-col gap-0.5">
             {assignment.scoreCategories.map((category) => (
               <li key={category.name} className="flex justify-between max-w-sm">
@@ -151,13 +160,13 @@ export default function ProgrammingSubmissionCard({ assignment }: { assignment: 
 
       {submission.isLinkSubmission ? (
         <label className="flex flex-col gap-1 mb-3">
-          <span className="text-xs font-bold text-gray-600">Your link</span>
+          <span className="text-xs text-gray-500">Your link</span>
           <input
             type="url"
             value={link}
             onChange={(e) => setLink(e.target.value)}
             placeholder="https://github.com/you/your-repo"
-            className="text-sm border border-gray-200 rounded px-3 py-2 outline-none focus:border-iron-gray"
+            className="text-sm border border-gray-200 px-3 py-2 outline-none focus:border-gray-500"
           />
         </label>
       ) : (
@@ -168,12 +177,12 @@ export default function ProgrammingSubmissionCard({ assignment }: { assignment: 
           }}
           onDragLeave={() => setDragging(false)}
           onDrop={onDrop}
-          className={`border-2 border-dashed rounded-lg px-4 py-6 text-center mb-3 ${dragging ? "border-gray-500 bg-gray-50" : "border-gray-300"}`}
+          className={`border border-dashed px-4 py-5 text-center mb-3 ${dragging ? "border-gray-500 bg-gray-50" : "border-gray-300"}`}
         >
           <Upload size={20} className="mx-auto mb-2 text-gray-400" />
           <p className="text-sm text-gray-600">
             Drag your files here, or{" "}
-            <button type="button" onClick={() => inputRef.current?.click()} className="font-bold underline">
+            <button type="button" onClick={() => inputRef.current?.click()} className="underline hover:text-black">
               choose files
             </button>
           </p>
@@ -212,7 +221,7 @@ export default function ProgrammingSubmissionCard({ assignment }: { assignment: 
         </ul>
       )}
       {problems.length > 0 && (
-        <ul className="text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-md px-3 py-2 mb-3 list-disc pl-6">
+        <ul className="text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded px-3 py-2 mb-3 list-disc pl-6">
           {problems.map((problem) => (
             <li key={problem}>{problem}</li>
           ))}
@@ -226,7 +235,7 @@ export default function ProgrammingSubmissionCard({ assignment }: { assignment: 
         <button
           type="button"
           disabled={!assignment.acceptingSubmissions || !ready}
-          className="shrink-0 text-sm font-bold bg-black text-white px-4 py-2 rounded btn-fill-iron-gray disabled:opacity-40"
+          className="shrink-0 text-sm font-bold bg-primary text-white px-4 py-2 hover:opacity-90 disabled:opacity-60"
         >
           Submit
         </button>

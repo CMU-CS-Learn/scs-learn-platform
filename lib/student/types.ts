@@ -1,7 +1,8 @@
-export type LessonType = "lesson" | "quiz" | "external";
+export type LessonType = "lesson" | "quiz" | "external" | "programming";
 
 import type { QuestionChoices, QuestionType } from "@/lib/quiz/types";
 import type { QuestionVariant } from "@/lib/quiz/variants";
+import type { VideoCheckpoint } from "@/lib/lesson/checkpoints";
 
 export type StudentQuestion = {
   id: string;
@@ -25,6 +26,8 @@ export type StudentLessonBlock = {
   renderedImageUrls: string[] | null;
   pdfUrl: string | null;
   videoUrl: string | null;
+  /** Video blocks only: ungraded questions the video pauses for. */
+  checkpoints: VideoCheckpoint[] | null;
   questions: StudentQuestion[] | null;
 };
 

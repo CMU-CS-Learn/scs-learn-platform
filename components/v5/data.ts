@@ -61,20 +61,19 @@ export const COURSES: (Course & { intro: string })[] = ROWS.map((r) => ({
   // Available courses show only once their cover art exists.
   .filter((c) => !c.now || !!c.img);
 
-export const TEAM: { name: string; role: string; img?: string }[] = [
+// Headshots come from the "Team headshots" folder in the CS Learn shared drive, cropped to 4:5.
+// Anyone without a headshot yet gets Andrew Carnegie (public domain, Library of Congress) until theirs arrives.
+export const TEAM: { name: string; role: string; img: string }[] = [
   { name: "Phillip Compeau", role: "Project Lead", img: "/v5/team-phillip.jpg" },
   { name: "Ying Xu", role: "Operations Manager", img: "/v5/team-ying.jpg" },
   { name: "Uttansh Teckchandani", role: "Platform Engineer", img: "/v5/team-uttansh.jpg" },
   { name: "Raymond Chen", role: "Platform Engineer", img: "/v5/team-raymond.jpg" },
+  { name: "Aymeric Foyer", role: "Platform Engineer", img: "/v5/team-aymeric.jpg" },
+  { name: "Gustavo Grancieiro Ramalho", role: "Platform Engineer", img: "/v5/team-carnegie.jpg" },
+  { name: "Spandan Chandra", role: "AI Tutor Engineer", img: "/v5/team-spandan.jpg" },
   { name: "Gamma Zheng", role: "Platform Designer", img: "/v5/team-gamma.jpg" },
-  { name: "Gustavo G. Ramalho", role: "Platform Engineer" },
-  { name: "Spandan Chandra", role: "Platform Engineer" },
-  { name: "Aymeric Foyer", role: "Platform Engineer" },
-  { name: "Kaveh Fayyazi", role: "Platform Engineer" },
-  { name: "Katherine Geng", role: "Platform Engineer" },
-  { name: "Daisy Zeng", role: "QA Coordinator" },
-  { name: "Noveen Fatima", role: "QA Reviewer" },
-  { name: "Sanjana Ramesh", role: "QA Reviewer" },
-  { name: "Vivian Min", role: "QA Reviewer" },
-  { name: "Waniya Mustafa", role: "QA Reviewer" },
+  { name: "Arush Khare", role: "Video Pipeline Engineer", img: "/v5/team-arush.jpg" },
+  { name: "Adam Zhu", role: "Video Pipeline Engineer", img: "/v5/team-adam.jpg" },
+  { name: "Daisy Zeng", role: "YouTube Channel Manager", img: "/v5/team-carnegie.jpg" },
+  { name: "Justin Wang", role: "YouTube Growth Strategist", img: "/v5/team-justin.jpg" },
 ];

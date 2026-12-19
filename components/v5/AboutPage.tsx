@@ -52,21 +52,12 @@ export default function AboutPage() {
             <h2 className="h2">Meet our team</h2>
             <ul className="team" style={{ listStyle: "none", margin: 0, padding: 0 }}>
               {TEAM.map((p) => (
-                <li key={p.name} style={{ textAlign: "left" }}>
-                  {p.img ? (
-                    <div className="ph tph">
-                      <img src={p.img} alt={p.name} />
-                    </div>
-                  ) : (
-                    <div className="ph" role="img" aria-label={`Photo of ${p.name} coming soon`}>
-                      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
-                        <circle cx="12" cy="8" r="4" />
-                        <path d="M4 21a8 8 0 0 1 16 0" />
-                      </svg>
-                    </div>
-                  )}
-                  <span style={{ display: "block", marginTop: 14, fontSize: "var(--fs-body)", fontWeight: 700 }}>{p.name}</span>
-                  <span style={{ display: "block", marginTop: 2, fontSize: "var(--fs-body)", color: "var(--iron)" }}>{p.role}</span>
+                <li key={p.name} className="tcard">
+                  <div className="tph">
+                    <img src={p.img} alt={p.img.endsWith("carnegie.jpg") ? `Andrew Carnegie, standing in until ${p.name}'s photo arrives` : p.name} loading="lazy" />
+                  </div>
+                  <span className="tname">{p.name}</span>
+                  <span className="trole">{p.role}</span>
                 </li>
               ))}
             </ul>

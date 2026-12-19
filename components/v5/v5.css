@@ -1095,6 +1095,12 @@
 @media (max-width:1000px){:where(.p-about) .team{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:600px){:where(.p-about) .team{grid-template-columns:repeat(2,minmax(0,1fr));gap:32px 16px}:where(.p-about) .tname{font-size:17px}}
 @media (prefers-reduced-motion:reduce){:where(.p-about) .tcard .tph img,:where(.p-about) .tcard .tph::after{transition:none}}
-:where(.p-about) .tthanks{margin:64px auto 0;max-width:60em}
-:where(.p-about) .tthanks h3{margin:0;font-family:var(--font-serif);font-size:20px;font-weight:700}
-:where(.p-about) .tthanks ul{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:var(--fs-body);color:var(--iron)}
+:where(.p-about) .tthanks{margin:88px 0 0;text-align:left}
+:where(.p-about) .tthanks h3{margin:0;font-family:var(--font-serif);font-size:28px;font-weight:700;text-align:center}
+:where(.p-about) .tthanks ul{list-style:none;margin:32px 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px}
+:where(.p-about) .tthanks li{border-top:4px solid var(--cmu-red);padding-top:16px;display:flex;flex-direction:column;gap:6px}
+:where(.p-about) .twho{font-family:var(--font-serif);font-size:18px;font-weight:700;line-height:1.3}
+:where(.p-about) .twhat{font-size:var(--fs-body);line-height:1.5;color:var(--iron)}
+:where(.p-about) .tfac{margin:36px 0 0;text-align:center;font-family:var(--font-serif);font-size:20px;font-style:italic;color:var(--ink-2)}
+@media (max-width:1000px){:where(.p-about) .tthanks ul{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:600px){:where(.p-about) .tthanks ul{grid-template-columns:minmax(0,1fr)}}

@@ -1104,3 +1104,18 @@
 :where(.p-about) .tfac{margin:36px 0 0;text-align:center;font-family:var(--font-serif);font-size:20px;font-style:italic;color:var(--ink-2)}
 @media (max-width:1000px){:where(.p-about) .tthanks ul{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:600px){:where(.p-about) .tthanks ul{grid-template-columns:minmax(0,1fr)}}
+
+/* Brand: full university logo top left (hangs out of the bar, eases to the skinny mark on scroll),
+   then "CS Learn" as a separate site title in type, with clear space so it never reads as a lockup. */
+:where(.c-header) .hlogo{position:relative;display:block;flex:none;width:325px;height:38px;min-height:0}
+:where(.c-header) .hlogo img{position:absolute;left:0;display:block;width:auto;max-width:none}
+:where(.c-header) .hlogo .hfull{top:-8px;height:91px;box-shadow:6px 6px 20px rgba(0,0,0,.2);pointer-events:none}
+:where(.c-header) .hlogo .hskinny{top:0;height:38px}
+:where(.c-header) .hsite{margin-right:auto;padding-left:16px;color:var(--white);text-decoration:none;font-family:var(--font-sans);font-weight:800;font-size:22px;letter-spacing:-.02em;white-space:nowrap}
+:where(.c-header) .hsite:hover{color:var(--white)}
+:where(.c-header) .hsite:focus-visible{outline:3px solid var(--white);outline-offset:3px}
+@media (max-width:600px){
+:where(.c-header) .hlogo{width:228px}
+:where(.c-header) .hlogo .hfull{height:64px}
+:where(.c-header) .hsite{padding-left:4px;font-size:18px}
+}

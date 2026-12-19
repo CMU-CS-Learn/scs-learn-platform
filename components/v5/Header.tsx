@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { BtnRed } from "./ui";
 import { ROUTES } from "./links";
+import HeaderLogo from "./HeaderLogo";
 
 type Active = "home" | "courses" | "about" | "support" | "none";
 
@@ -18,9 +19,9 @@ export default function Header({ active }: { active: Active }) {
     <div className="c-header" style={{ position: "sticky", top: 0, zIndex: 50 }}>
       <header className="hd5">
         <div className="wrap hrow">
-          <Link className="hlogo" href={ROUTES.home} aria-label="CS Learn home, Carnegie Mellon University Kenneth C. Griffin School of Computer Science">
-            {/* Skinny CMU unitmark: about 219px wide at 38px tall, above the 150px brand minimum. */}
-            <img src="/scs-2026-skinny-cmu.svg" alt="" />
+          <HeaderLogo menuOpen={open} />
+          <Link className="hsite" href={ROUTES.home}>
+            CS Learn
           </Link>
           <nav className="hnav" aria-label="Main">
             <div className="hlinks">

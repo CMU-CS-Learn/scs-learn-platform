@@ -1,6 +1,11 @@
 import Link from "next/link";
-import { BtnRed } from "./ui";
 import { EXTERNAL, ROUTES, SCS_LEARN_YOUTUBE_URL } from "./links";
+
+/**
+ * CS Learn's own platform footer, laid out like a courseware site's: the product and what it is,
+ * its own links, then a band that credits the Griffin School as the parent and links out to it.
+ * The Griffin School's footer belongs to cs.cmu.edu; this one doesn't copy it.
+ */
 
 type L = { label: string; href: string };
 
@@ -9,14 +14,14 @@ const COLS: { title: string; links: L[] }[] = [
     title: "Learn",
     links: [
       { label: "Find a course", href: ROUTES.courses },
-      { label: "Watch lectures", href: SCS_LEARN_YOUTUBE_URL },
+      { label: "Watch on YouTube", href: SCS_LEARN_YOUTUBE_URL },
       { label: "Get early access", href: ROUTES.earlyAccess },
     ],
   },
   {
-    title: "About",
+    title: "CS Learn",
     links: [
-      { label: "Our mission", href: ROUTES.about },
+      { label: "About", href: ROUTES.about },
       { label: "Our team", href: "/about#team" },
       { label: "Get in touch", href: "/about#contact" },
     ],
@@ -24,28 +29,25 @@ const COLS: { title: string; links: L[] }[] = [
   {
     title: "Support",
     links: [
-      { label: "Support CS Learn", href: ROUTES.support },
-      { label: "Become a supporter", href: EXTERNAL.partnerships },
-    ],
-  },
-  {
-    title: "Carnegie Mellon",
-    links: [
-      { label: "Griffin School of Computer Science", href: EXTERNAL.scs },
-      { label: "Explore CMU Online", href: EXTERNAL.cmuOnline },
-      { label: "SCS Executive Education", href: EXTERNAL.scsExecEd },
-      { label: "Study on campus", href: EXTERNAL.scsEducation },
+      { label: "Give to CS Learn", href: ROUTES.give },
+      { label: "Become a corporate sponsor", href: EXTERNAL.partnerships },
+      { label: "Our supporters", href: ROUTES.support },
     ],
   },
 ];
 
-function FLink({ href, children }: { href: string; children: React.ReactNode }) {
+const LEGAL: L[] = [
+  { label: "Privacy", href: "/privacy" },
+  { label: "Terms", href: "/terms" },
+];
+
+function FLink({ href, className, children }: { href: string; className: string; children: React.ReactNode }) {
   return href.startsWith("/") ? (
-    <Link className="fl" href={href}>
+    <Link className={className} href={href}>
       {children}
     </Link>
   ) : (
-    <a className="fl" href={href}>
+    <a className={className} href={href}>
       {children}
     </a>
   );
@@ -54,42 +56,58 @@ function FLink({ href, children }: { href: string; children: React.ReactNode }) 
 export default function Footer() {
   return (
     <div className="c-footer">
-      <footer className="ft">
+      <footer className="f6">
         <div className="wrap">
-          <div className="fmain">
-            <a className="fstackl" href={EXTERNAL.scs} aria-label="Carnegie Mellon University Kenneth C. Griffin School of Computer Science">
-              <img className="fstack" src="/v5/scs-unitmark-stacked.svg" alt="" />
-            </a>
-            <div className="fgrid5">
-              {COLS.map((c) => (
-                <div className="fcol" key={c.title}>
-                  <h2 className="fh">{c.title}</h2>
-                  <ul className="flist">
-                    {c.links.map((l) => (
-                      <li key={l.label}>
-                        <FLink href={l.href}>{l.label}</FLink>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
-          </div>
-          <div className="fbot">
-            <div className="fbotl">
-              <span>© {new Date().getFullYear()} Carnegie Mellon University · 5000 Forbes Avenue, Pittsburgh, PA 15213</span>
-            </div>
-            <BtnRed
-              href="#top"
-              className="on-light sm"
-              icon={
-                <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="square" aria-hidden="true">
-                  <path d="M12 20V5M5.5 11.5L12 5l6.5 6.5" />
+          <div className="f6top">
+            <div className="f6brand">
+              <Link className="f6name" href={ROUTES.home}>
+                CS Learn
+              </Link>
+              <p className="f6desc">Free computer science courseware from Carnegie Mellon. Built by students for learners everywhere.</p>
+              <a className="f6yt" href={SCS_LEARN_YOUTUBE_URL}>
+                <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true">
+                  <rect width="22" height="16" rx="4" fill="currentColor" />
+                  <path d="M9 4.5v7l6-3.5z" fill="var(--black)" />
                 </svg>
-              }
-            >
-              Back to top
-            </BtnRed>
+                <span>CS Learn on YouTube</span>
+              </a>
+            </div>
+            {COLS.map((c) => (
+              <nav className="f6col" key={c.title} aria-label={c.title}>
+                <h2 className="f6h">{c.title}</h2>
+                <ul>
+                  {c.links.map((l) => (
+                    <li key={l.label}>
+                      <FLink className="f6l" href={l.href}>
+                        {l.label}
+                      </FLink>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+            ))}
+          </div>
+          <div className="f6bot">
+            <div className="f6parent">
+              <a className="f6mark" href={EXTERNAL.scs} aria-label="Carnegie Mellon University Kenneth C. Griffin School of Computer Science">
+                <img src="/scs-2026-primary-red-white.svg" alt="" />
+              </a>
+              <p>
+                CS Learn is an initiative of the{" "}
+                <a className="f6in" href={EXTERNAL.scs}>
+                  Kenneth C. Griffin School of Computer Science
+                </a>{" "}
+                at Carnegie Mellon University.
+              </p>
+            </div>
+            <div className="f6legal">
+              {LEGAL.map((l) => (
+                <Link key={l.label} className="f6in" href={l.href}>
+                  {l.label}
+                </Link>
+              ))}
+              <span>© {new Date().getFullYear()} Carnegie Mellon University</span>
+            </div>
           </div>
         </div>
       </footer>

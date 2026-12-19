@@ -57,9 +57,7 @@ export const COURSES: (Course & { intro: string })[] = ROWS.map((r) => ({
   img: r[11],
   desc: r[12],
   intro: INTRO[r[0]] || r[12],
-}))
-  // Available courses show only once their cover art exists.
-  .filter((c) => !c.now || !!c.img);
+}));
 
 // Headshots come from the "Team headshots" folder in the CS Learn shared drive, cropped to 4:5.
 // Anyone without a headshot yet gets Andrew Carnegie (public domain, Library of Congress) until theirs arrives.

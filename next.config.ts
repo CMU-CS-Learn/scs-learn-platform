@@ -67,9 +67,10 @@ const nextConfig: NextConfig = {
       // the /_next assets it loads) stay on learn.cs.cmu.edu: Google's OAuth
       // consent screen and the YouTube API audit need a privacy policy and terms there.
       // /give and /og/ stay too: /give only gets this far for a preview crawler,
-      // which needs the card page and its image.
+      // which needs the card page and its image. /go/ is the outreach link tracker,
+      // which logs the click and then redirects on its own.
       {
-        source: "/:path((?!privacy$|terms$|give$|og/|_next/).*)",
+        source: "/:path((?!privacy$|terms$|give$|og/|go/|_next/).*)",
         has: [{ type: "host", value: LEARN_DOMAIN }],
         destination: LEARN_LANDING_PAGE,
         permanent: false,

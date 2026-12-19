@@ -1095,6 +1095,6 @@
 @media (max-width:1000px){:where(.p-about) .team{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:600px){:where(.p-about) .team{grid-template-columns:repeat(2,minmax(0,1fr));gap:32px 16px}:where(.p-about) .tname{font-size:17px}}
 @media (prefers-reduced-motion:reduce){:where(.p-about) .tcard .tph img,:where(.p-about) .tcard .tph::after{transition:none}}
-:where(.p-about) .tthanks{margin:64px auto 0;max-width:44em}
+:where(.p-about) .tthanks{margin:64px auto 0;max-width:60em}
 :where(.p-about) .tthanks h3{margin:0;font-family:var(--font-serif);font-size:20px;font-weight:700}
 :where(.p-about) .tthanks ul{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:var(--fs-body);color:var(--iron)}

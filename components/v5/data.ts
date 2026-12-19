@@ -64,22 +64,22 @@ export const COURSES: (Course & { intro: string })[] = ROWS.map((r) => ({
 // Headshots come from the "Team headshots" folder in the CS Learn shared drive, cropped to 4:5.
 // Anyone without a headshot yet gets Andrew Carnegie (public domain, Library of Congress) until theirs arrives.
 export const TEAM: { name: string; role: string; img: string }[] = [
-  { name: "Phillip Compeau", role: "Project Lead", img: "/v5/team-phillip.jpg" },
+  { name: "Phillip Compeau", role: "Director", img: "/v5/team-phillip.jpg" },
   { name: "Ying Xu", role: "Operations Manager", img: "/v5/team-ying.jpg" },
   { name: "Uttansh Teckchandani", role: "Platform Engineer", img: "/v5/team-uttansh.jpg" },
   { name: "Raymond Chen", role: "Platform Engineer", img: "/v5/team-raymond.jpg" },
   { name: "Aymeric Foyer", role: "Platform Engineer", img: "/v5/team-aymeric.jpg" },
   { name: "Gustavo Grancieiro Ramalho", role: "Platform Engineer", img: "/v5/team-carnegie.jpg" },
-  { name: "Spandan Chandra", role: "AI Tutor Engineer", img: "/v5/team-spandan.jpg" },
+  { name: "Spandan Chandra", role: "AI Engineer", img: "/v5/team-spandan.jpg" },
   { name: "Gamma Zheng", role: "Platform Designer", img: "/v5/team-gamma.jpg" },
-  { name: "Arush Khare", role: "Video Pipeline Engineer", img: "/v5/team-arush.jpg" },
-  { name: "Adam Zhu", role: "Video Pipeline Engineer", img: "/v5/team-adam.jpg" },
-  { name: "Daisy Zeng", role: "YouTube Channel Manager", img: "/v5/team-carnegie.jpg" },
+  { name: "Arush Khare", role: "Software Engineer", img: "/v5/team-arush.jpg" },
+  { name: "Adam Zhu", role: "Software Engineer", img: "/v5/team-adam.jpg" },
   { name: "Justin Wang", role: "YouTube Growth Strategist", img: "/v5/team-justin.jpg" },
-  { name: "Noveen Fatima", role: "Lecture QA Reviewer", img: "/v5/team-carnegie.jpg" },
-  { name: "Vivian Min", role: "Lecture QA Reviewer", img: "/v5/team-carnegie.jpg" },
-  { name: "Waniya Mustafa", role: "Lecture QA Reviewer", img: "/v5/team-carnegie.jpg" },
-  { name: "Sanjana Ramesh", role: "Lecture QA Reviewer", img: "/v5/team-carnegie.jpg" },
+  { name: "Daisy Zeng", role: "QA Manager and Automation Engineer", img: "/v5/team-carnegie.jpg" },
+  { name: "Noveen Fatima", role: "QA Engineer", img: "/v5/team-carnegie.jpg" },
+  { name: "Vivian Min", role: "QA Engineer", img: "/v5/team-carnegie.jpg" },
+  { name: "Waniya Mustafa", role: "QA Engineer", img: "/v5/team-carnegie.jpg" },
+  { name: "Sanjana Ramesh", role: "QA Engineer", img: "/v5/team-carnegie.jpg" },
 ];
 
 // "Special thanks" under the team grid: people who helped but aren't on the current team. Text only, no photos.

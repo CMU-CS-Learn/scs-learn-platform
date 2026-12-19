@@ -65,9 +65,7 @@ export default function AboutPage() {
               <h3>Special thanks</h3>
               <ul>
                 {THANKS.map((t) => (
-                  <li key={t.names.join()}>
-                    {t.names.join(" and ")}, who {t.what}.
-                  </li>
+                  <li key={t}>{t}</li>
                 ))}
               </ul>
             </div>

@@ -61,6 +61,7 @@ export default function AboutPage() {
                 </li>
               ))}
             </ul>
+            <p className="tthanks">With thanks to Katherine Geng and Kaveh Fayyazi, who contributed to our lecture video pipeline.</p>
           </section>
 
           <Contact />

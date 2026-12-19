@@ -83,10 +83,9 @@ export const TEAM: { name: string; role: string; img: string }[] = [
 ];
 
 // "Special thanks" under the team grid: people who helped but aren't on the current team. Text only, no photos.
-export const THANKS: string[] = [
-  "The faculty who let us record their courses.",
-  "Jim Tobin, Buck Caldwell and the Software and Societal Systems Department videography team, who record our lectures.",
-  "Matt Wein, for helping launch CS Learn across the Griffin School’s channels.",
-  "ScottyLabs, for supporting CS Learn.",
-  "Katherine Geng and Kaveh Fayyazi, who contributed to an early version of our lecture video pipeline.",
+export const THANKS: { who: string; what: string }[] = [
+  { who: "Jim Tobin, Buck Caldwell and the S3D videography team", what: "Record our lectures in CMU classrooms" },
+  { who: "Matt Wein", what: "Launched CS Learn across the Griffin School’s channels" },
+  { who: "ScottyLabs", what: "Supports CS Learn" },
+  { who: "Katherine Geng and Kaveh Fayyazi", what: "Contributed to an early version of our lecture video pipeline" },
 ];

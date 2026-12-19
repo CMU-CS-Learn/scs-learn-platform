@@ -65,9 +65,13 @@ export default function AboutPage() {
               <h3>Special thanks</h3>
               <ul>
                 {THANKS.map((t) => (
-                  <li key={t}>{t}</li>
+                  <li key={t.who}>
+                    <span className="twho">{t.who}</span>
+                    <span className="twhat">{t.what}</span>
+                  </li>
                 ))}
               </ul>
+              <p className="tfac">And every faculty member who let us record their course.</p>
             </div>
           </section>
 

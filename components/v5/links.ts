@@ -21,4 +21,3 @@ export const EXTERNAL = {
   partnerships: "https://www.cs.cmu.edu/partnerships/index",
 } as const;
 
-export const CONTACT_EMAIL = "learn@andrew.cmu.edu";

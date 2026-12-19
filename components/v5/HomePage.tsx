@@ -55,7 +55,7 @@ export default function HomePage() {
             <div className="h41-top">
               <p className="h41-brand rise">CS Learn</p>
               <h1 id="h41-title" className="rise d1">
-                Carnegie Mellon computer science, free for everyone.
+                Carnegie Mellon computer science courseware, free for everyone.
               </h1>
               <EarlyAccess />
             </div>

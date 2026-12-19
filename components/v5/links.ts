@@ -8,7 +8,7 @@ export const ROUTES = {
   course15110: "/courses/15-110",
   franceska: "/instructors/franceska-xhakaj",
   earlyAccess: "/#early-access",
-  support: "/#support",
+  support: "/support",
   give: "/give",
 } as const;
 

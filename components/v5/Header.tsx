@@ -5,13 +5,12 @@ import { useState } from "react";
 import { BtnRed } from "./ui";
 import { ROUTES } from "./links";
 
-type Active = "home" | "courses" | "about" | "none";
+type Active = "home" | "courses" | "about" | "support" | "none";
 
 export default function Header({ active }: { active: Active }) {
   const [open, setOpen] = useState(false);
   const home = active === "home";
 
-  const supportHref = home ? "#support" : ROUTES.support;
   const eaHref = home ? "#early-access" : ROUTES.earlyAccess;
   const cur = (k: Active) => (active === k ? "page" : undefined);
 
@@ -31,9 +30,9 @@ export default function Header({ active }: { active: Active }) {
               <Link className={active === "about" ? "navlink is-hover" : "navlink"} href={ROUTES.about} aria-current={cur("about")}>
                 About
               </Link>
-              <a className="hsup" href={supportHref}>
+              <Link className="hsup" href={ROUTES.support} aria-current={cur("support")}>
                 Support CS Learn
-              </a>
+              </Link>
             </div>
             <BtnRed href={eaHref} className="hd">
               Get Early Access
@@ -66,9 +65,9 @@ export default function Header({ active }: { active: Active }) {
                   </Link>
                 </li>
                 <li>
-                  <a className="mlink" href={supportHref} onClick={() => setOpen(false)}>
+                  <Link className={active === "support" ? "mlink on" : "mlink"} href={ROUTES.support} onClick={() => setOpen(false)}>
                     Support CS Learn
-                  </a>
+                  </Link>
                 </li>
               </ul>
               <BtnRed href={eaHref}>Get Early Access</BtnRed>

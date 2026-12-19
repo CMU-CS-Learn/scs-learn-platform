@@ -31,7 +31,7 @@ const COLS: { title: string; links: L[] }[] = [
   {
     title: "Carnegie Mellon",
     links: [
-      { label: "School of Computer Science", href: EXTERNAL.scs },
+      { label: "Griffin School of Computer Science", href: EXTERNAL.scs },
       { label: "Explore CMU Online", href: EXTERNAL.cmuOnline },
       { label: "SCS Executive Education", href: EXTERNAL.scsExecEd },
       { label: "Study on campus", href: EXTERNAL.scsEducation },
@@ -77,10 +77,6 @@ export default function Footer() {
           </div>
           <div className="fbot">
             <div className="fbotl">
-              <Link className="cslh" href={ROUTES.home} aria-label="CS Learn home">
-                <span className="cs">CS</span>
-                <span className="ln">Learn</span>
-              </Link>
               <span>© {new Date().getFullYear()} Carnegie Mellon University · 5000 Forbes Avenue, Pittsburgh, PA 15213</span>
             </div>
             <BtnRed

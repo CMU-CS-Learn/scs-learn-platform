@@ -1,7 +1,7 @@
 import Link from "next/link";
 import Header from "./Header";
 import Footer from "./Footer";
-import Supporters from "./Supporters";
+import SupportSection from "./SupportSection";
 import EarlyAccess from "./EarlyAccess";
 import { BtnRed } from "./ui";
 import { EXTERNAL, ROUTES, SCS_LEARN_YOUTUBE_URL } from "./links";
@@ -14,9 +14,9 @@ const COVERS = [
   { src: "/v5/cov-17643.jpg", label: "17-643 Quality Management, Jeffrey Gennari and Christopher Timperley. Browse the course catalog", href: ROUTES.courses },
 ];
 
-// PLACEHOLDER learner stories for layout review only: these are not real people.
-// Replace with real testimonials (or set SHOW_STORIES to false) before this ships to production.
-const SHOW_STORIES = true;
+// Archived until we have real learner stories: these placeholders are not real people.
+// Set SHOW_STORIES to true (with real quotes) to bring the section back.
+const SHOW_STORIES = false;
 const STORIES = [
   { quote: "I wanted the real course, not a summary. The same 10-605 lectures CMU students watch finally made distributed training click for my work.", name: "Daniel Okafor", role: "Software Engineer", org: "Fintech startup" },
   { quote: "I’m a product designer, and I finally wanted to understand how software is built. These lectures filled that gap, and now I follow what my engineers are talking about.", name: "Mei Lin Chen", role: "Product Designer", org: "Health-tech company" },
@@ -53,17 +53,10 @@ export default function HomePage() {
         <main id="main-content">
           <section id="early-access" className="h41" aria-labelledby="h41-title">
             <div className="h41-top">
-              <div className="h41-badge rise">
-                <span className="cslh" role="img" aria-label="CS Learn">
-                  <span className="cs" aria-hidden="true">CS</span>
-                  <span className="ln" aria-hidden="true">Learn</span>
-                </span>
-              </div>
+              <p className="h41-brand rise">CS Learn</p>
               <h1 id="h41-title" className="rise d1">
-                <span>Learn from top CS faculty.</span>
-                <span>Build skills for the AI era.</span>
+                Carnegie Mellon computer science, free for everyone.
               </h1>
-              <p className="h41-sub rise d2">Free courseware from Carnegie Mellon’s School of Computer Science, #1&nbsp;in undergraduate CS (U.S.&nbsp;News), is on the way.</p>
               <EarlyAccess />
             </div>
             <div className="marquee" aria-label="Lectures, scrolling slowly. Hover to pause.">
@@ -176,27 +169,7 @@ export default function HomePage() {
             </div>
           </section>
 
-          <section id="support" aria-labelledby="support-h">
-            <div className="sup41">
-              <img src="/v5/support-students.jpg" alt="" />
-              <div className="ov" aria-hidden="true" />
-              <div style={{ position: "relative", padding: "80px 24px", display: "flex", flexDirection: "column", alignItems: "center" }}>
-                <h2 id="support-h" style={{ margin: 0, fontFamily: "var(--font-serif)", fontWeight: 700, fontSize: "clamp(40px, 5vw, 68px)", lineHeight: 1.06 }}>
-                  Support CS Learn
-                </h2>
-                <p style={{ margin: "18px auto 0", maxWidth: "34em", fontSize: "var(--fs-body-l)", lineHeight: 1.55 }}>Keep the real CMU courses free for anyone, anywhere.</p>
-                <div style={{ display: "flex", gap: 20, flexWrap: "wrap", justifyContent: "center", marginTop: 36 }}>
-                  <BtnRed href={ROUTES.give} className="eq">
-                    Give as an individual
-                  </BtnRed>
-                  <BtnRed href={EXTERNAL.partnerships} className="eq">
-                    Become a corporate sponsor
-                  </BtnRed>
-                </div>
-              </div>
-            </div>
-            <Supporters />
-          </section>
+          <SupportSection />
         </main>
         <Footer />
       </div>

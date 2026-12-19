@@ -3,7 +3,7 @@ import Footer from "./Footer";
 import Contact from "./Contact";
 import WhyCards from "./WhyCards";
 import { BtnRed } from "./ui";
-import { TEAM } from "./data";
+import { TEAM, THANKS } from "./data";
 import { ROUTES } from "./links";
 
 export default function AboutPage() {
@@ -61,6 +61,14 @@ export default function AboutPage() {
                 </li>
               ))}
             </ul>
+            <div className="tthanks">
+              <h3>Special thanks</h3>
+              <ul>
+                {THANKS.map((t) => (
+                  <li key={t}>{t}</li>
+                ))}
+              </ul>
+            </div>
           </section>
 
           <Contact />

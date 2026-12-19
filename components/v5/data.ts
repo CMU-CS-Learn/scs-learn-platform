@@ -76,4 +76,17 @@ export const TEAM: { name: string; role: string; img: string }[] = [
   { name: "Adam Zhu", role: "Video Pipeline Engineer", img: "/v5/team-adam.jpg" },
   { name: "Daisy Zeng", role: "YouTube Channel Manager", img: "/v5/team-carnegie.jpg" },
   { name: "Justin Wang", role: "YouTube Growth Strategist", img: "/v5/team-justin.jpg" },
+  { name: "Noveen Fatima", role: "Lecture QA Reviewer", img: "/v5/team-carnegie.jpg" },
+  { name: "Vivian Min", role: "Lecture QA Reviewer", img: "/v5/team-carnegie.jpg" },
+  { name: "Waniya Mustafa", role: "Lecture QA Reviewer", img: "/v5/team-carnegie.jpg" },
+  { name: "Sanjana Ramesh", role: "Lecture QA Reviewer", img: "/v5/team-carnegie.jpg" },
+];
+
+// "Special thanks" under the team grid: people who helped but aren't on the current team. Text only, no photos.
+export const THANKS: string[] = [
+  "The faculty who let us record their courses.",
+  "Jim Tobin, Buck Caldwell and the Software and Societal Systems Department videography team, who record our lectures.",
+  "Matt Wein, for helping launch CS Learn across the Griffin School’s channels.",
+  "ScottyLabs, for supporting CS Learn.",
+  "Katherine Geng and Kaveh Fayyazi, who contributed to an early version of our lecture video pipeline.",
 ];

@@ -13,9 +13,7 @@ export default function InstructorPage() {
         <Header active="courses" />
         <main id="main-content">
           <section className="vx" aria-labelledby="vx-title">
-            <video className="vxv" autoPlay muted loop playsInline preload="auto" poster="/v5/prof-poster.jpg" aria-hidden="true">
-              <source src="/v5/prof-loop.mp4" type="video/mp4" />
-            </video>
+            <img className="vxv" src="/v5/fx-hero.jpg" alt="" />
             <div className="wrap vxin">
               <div className="on-dark vxcr">
                 <nav aria-label="Breadcrumb">
@@ -51,12 +49,6 @@ export default function InstructorPage() {
                 </div>
               </div>
             </div>
-            {/* Welcome video not ready yet: the play mark is decorative until it is. */}
-            <span className="vxplay" aria-hidden="true">
-              <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M7 4.5v15l13-7.5z" fill="currentColor" />
-              </svg>
-            </span>
           </section>
 
           <section className="wrap" style={{ paddingTop: 88, paddingBottom: 88 }}>

@@ -1119,3 +1119,29 @@
 :where(.c-header) .hlogo .hfull{height:64px}
 :where(.c-header) .hsite{padding-left:4px;font-size:18px}
 }
+
+/* CS Learn platform footer (replaces the copy of the Griffin School footer). */
+:where(.c-footer) .f6{background:var(--black);color:var(--white);font-family:var(--font-sans);padding:72px 0 36px}
+:where(.c-footer) .f6top{display:grid;grid-template-columns:minmax(0,1.6fr) repeat(3,minmax(0,1fr));gap:48px}
+:where(.c-footer) .f6name{display:inline-block;color:var(--white);text-decoration:none;font-weight:800;font-size:32px;letter-spacing:-.02em;line-height:1}
+:where(.c-footer) .f6desc{margin:16px 0 0;max-width:24em;font-size:var(--fs-body);line-height:1.55;color:#BDBDBD}
+:where(.c-footer) .f6yt{margin-top:24px;display:inline-flex;align-items:center;gap:10px;color:var(--white);text-decoration:none;font-weight:700;font-size:var(--fs-body)}
+:where(.c-footer) .f6yt svg{color:var(--cmu-red)}
+:where(.c-footer) .f6yt:hover span{text-decoration:underline;text-decoration-color:var(--cmu-red);text-underline-offset:4px}
+:where(.c-footer) .f6h{margin:0 0 16px;font-size:var(--fs-body);font-weight:800;color:var(--white)}
+:where(.c-footer) .f6col ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+:where(.c-footer) .f6l{color:#BDBDBD;text-decoration:none;font-size:var(--fs-body)}
+:where(.c-footer) .f6l:hover{color:var(--white);text-decoration:underline;text-decoration-color:var(--cmu-red);text-underline-offset:4px}
+:where(.c-footer) .f6bot{margin-top:64px;padding-top:32px;border-top:1px solid #333333;display:flex;justify-content:space-between;align-items:center;gap:32px;flex-wrap:wrap}
+:where(.c-footer) .f6parent{display:flex;align-items:center;gap:24px;flex-wrap:wrap}
+:where(.c-footer) .f6mark{display:block;line-height:0;flex:none}
+:where(.c-footer) .f6mark img{display:block;height:56px;width:auto}
+:where(.c-footer) .f6parent p{margin:0;max-width:30em;font-size:var(--fs-small);line-height:1.55;color:#BDBDBD}
+:where(.c-footer) .f6in{color:var(--white);text-decoration:underline;text-decoration-color:var(--iron);text-underline-offset:3px}
+:where(.c-footer) .f6in:hover{text-decoration-color:var(--cmu-red)}
+:where(.c-footer) .f6legal{display:flex;align-items:center;gap:20px;flex-wrap:wrap;font-size:var(--fs-small);color:#BDBDBD}
+:where(.c-footer) .f6name:focus-visible,:where(.c-footer) .f6yt:focus-visible,:where(.c-footer) .f6l:focus-visible,:where(.c-footer) .f6mark:focus-visible,:where(.c-footer) .f6in:focus-visible{outline:3px solid var(--white);outline-offset:3px}
+@media (max-width:1000px){:where(.c-footer) .f6top{grid-template-columns:repeat(3,minmax(0,1fr))}:where(.c-footer) .f6brand{grid-column:1 / -1}}
+@media (max-width:600px){:where(.c-footer) .f6top{grid-template-columns:repeat(2,minmax(0,1fr));gap:36px 20px}:where(.c-footer) .f6mark img{height:48px}}
+/* Clear the hanging university logo at the top of the course and instructor heroes. */
+@media (min-width:901px){:where(.p-course) .vxcr,:where(.p-instructor) .vxcr{padding-top:56px}}

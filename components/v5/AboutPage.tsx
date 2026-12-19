@@ -18,9 +18,6 @@ export default function AboutPage() {
             </video>
             <div aria-hidden="true" style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(0,0,0,0.25) 0%, rgba(0,0,0,0.35) 38%, rgba(0,0,0,0.78) 62%, rgba(0,0,0,0.88) 100%)" }} />
             <div style={{ position: "relative", maxWidth: 1120, padding: "0 32px 88px" }}>
-              <p className="rise" style={{ margin: "0 0 20px", fontSize: "var(--fs-small)", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--white)", display: "inline-block", background: "var(--cmu-red)", padding: "6px 12px" }}>
-                Our mission
-              </p>
               <h1 className="serif rise d1" style={{ margin: "0 auto", fontSize: "clamp(36px, 4vw, var(--fs-display))", fontWeight: 400, lineHeight: 1.12, letterSpacing: "-0.02em" }}>
                 <span style={{ display: "block" }}>To enable anyone, anywhere, to learn</span>
                 <span style={{ display: "block" }}>computer science the CMU way.</span>

@@ -77,3 +77,8 @@ export const TEAM: { name: string; role: string; img: string }[] = [
   { name: "Daisy Zeng", role: "YouTube Channel Manager", img: "/v5/team-carnegie.jpg" },
   { name: "Justin Wang", role: "YouTube Growth Strategist", img: "/v5/team-justin.jpg" },
 ];
+
+// "Special thanks" under the team grid: people who helped but aren't on the current team. Text only, no photos.
+export const THANKS: { names: string[]; what: string }[] = [
+  { names: ["Katherine Geng", "Kaveh Fayyazi"], what: "contributed to an early version of our lecture video pipeline" },
+];

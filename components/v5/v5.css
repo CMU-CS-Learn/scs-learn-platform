@@ -1077,3 +1077,7 @@
 @media (prefers-reduced-motion:reduce){
 :where(.p-about) .tph img{transition:none}
 }
+
+/* Phillip revisions: the site names itself. "CS Learn" set large above the headline. */
+:where(.p-home) .h41-brand{margin:0 0 20px;font-family:var(--font-sans);font-weight:800;font-size:clamp(56px,9vw,112px);line-height:1;letter-spacing:-.03em;color:var(--white)}
+:where(.p-home) .h41 h1{font-size:clamp(26px,3vw,40px);max-width:none;font-weight:600}

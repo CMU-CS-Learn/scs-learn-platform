@@ -1081,3 +1081,17 @@
 /* Phillip revisions: the site names itself. "CS Learn" set large above the headline. */
 :where(.p-home) .h41-brand{margin:0 0 20px;font-family:var(--font-sans);font-weight:800;font-size:clamp(56px,9vw,112px);line-height:1;letter-spacing:-.03em;color:var(--white)}
 :where(.p-home) .h41 h1{font-size:clamp(26px,3vw,40px);max-width:none;font-weight:600}
+
+/* Team: 4:5 portraits in black and white that warm to color on hover, matching the faculty cards. */
+:where(.p-about) .team{grid-template-columns:repeat(4,minmax(0,1fr));gap:48px 28px}
+:where(.p-about) .tcard{text-align:left}
+:where(.p-about) .tcard .tph{aspect-ratio:4 / 5;position:relative}
+:where(.p-about) .tcard .tph::after{content:"";position:absolute;left:0;bottom:0;width:48px;height:4px;background:var(--cmu-red);transition:width .4s ease}
+:where(.p-about) .tcard .tph img{filter:grayscale(1) contrast(1.05);transition:filter .4s ease,transform .5s ease}
+:where(.p-about) .tcard:hover .tph img{filter:none}
+:where(.p-about) .tcard:hover .tph::after{width:100%}
+:where(.p-about) .tname{display:block;margin-top:16px;font-family:var(--font-serif);font-size:20px;font-weight:700;line-height:1.2}
+:where(.p-about) .trole{display:block;margin-top:4px;font-size:var(--fs-body);color:var(--iron)}
+@media (max-width:1000px){:where(.p-about) .team{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:600px){:where(.p-about) .team{grid-template-columns:repeat(2,minmax(0,1fr));gap:32px 16px}:where(.p-about) .tname{font-size:17px}}
+@media (prefers-reduced-motion:reduce){:where(.p-about) .tcard .tph img,:where(.p-about) .tcard .tph::after{transition:none}}

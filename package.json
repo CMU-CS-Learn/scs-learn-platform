@@ -10,7 +10,8 @@
     "test:lti": "node --experimental-strip-types --test lib/lti/*.test.ts",
     "test:tutor": "node --experimental-strip-types --test lib/tutor/*.test.ts",
     "tutor:ingest": "node --env-file=.env.local --experimental-strip-types scripts/tutor-ingest.mts",
-    "tutor:ingest-course": "node --env-file=.env.local --experimental-strip-types scripts/tutor-ingest-course.mts"
+    "tutor:ingest-course": "node --env-file=.env.local --experimental-strip-types scripts/tutor-ingest-course.mts",
+    "tutor:sync": "node --env-file=.env.local --experimental-strip-types scripts/tutor-sync.mts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.120.0",

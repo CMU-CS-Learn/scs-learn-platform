@@ -117,6 +117,7 @@ test("planSync: imports come in lecture key order", () => {
 
 test("classifyFinal: only checks.ok false holds", () => {
   assert.equal(classifyFinal({ checks: { ok: false } }).hold, true);
+  assert.match(classifyFinal({ checks: { ok: false, failed: ["mute_check"] } }).reason!, /mute_check/);
   assert.equal(classifyFinal({ checks: { ok: true } }).hold, false);
   assert.equal(classifyFinal(null).hold, false);
   assert.equal(classifyFinal("garbage").hold, false);

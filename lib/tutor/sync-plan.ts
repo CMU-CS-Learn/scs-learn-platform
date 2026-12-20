@@ -117,7 +117,14 @@ export function classifyFinal(finalJson: unknown): { hold: boolean; reason: stri
   if (!finalJson || typeof finalJson !== "object") return { hold: false, reason: null };
   const checks = (finalJson as { checks?: unknown }).checks;
   if (checks && typeof checks === "object" && (checks as { ok?: unknown }).ok === false) {
-    return { hold: true, reason: "pipeline QA checks failed (.final.json checks.ok is false)" };
+    const failed = (checks as { failed?: unknown }).failed;
+    const names = Array.isArray(failed)
+      ? failed.map((f) => (typeof f === "string" ? f : (f as { name?: unknown })?.name)).filter((x) => typeof x === "string")
+      : [];
+    return {
+      hold: true,
+      reason: `pipeline QA checks failed${names.length ? `: ${names.slice(0, 5).join(", ")}` : " (.final.json checks.ok is false)"}`,
+    };
   }
   return { hold: false, reason: null };
 }

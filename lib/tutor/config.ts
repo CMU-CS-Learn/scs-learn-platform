@@ -56,3 +56,23 @@ export const TUTOR = {
   /** Global kill switch: about $25/month divided by 30. */
   dailyBudgetUsd: num("TUTOR_DAILY_BUDGET_USD", 0.83),
 } as const;
+
+/** Drive transcript sync (docs/superpowers/specs/2026-12-16-drive-transcript-sync-design.md). */
+export const SYNC = {
+  /** New or changed lectures embedded per run; the rest wait for the next run. */
+  maxLecturesPerRun: 5,
+  /** Stop starting new lectures after this long; Vercel allows 60s per run. */
+  timeBudgetMs: 40_000,
+  /** Embedding spend cap per UTC day, a guard against a re-embedding bug. */
+  dailyEmbedBudgetUsd: num("TUTOR_SYNC_DAILY_EMBED_USD", 0.25),
+  /** Failed tries on the same files before a lecture is left as failed. */
+  maxAttempts: 5,
+  /** Complete runs a lecture must be absent from Drive before its chunks go. */
+  removeAfterMissing: 2,
+  /** If more than this share of known lectures vanish at once, delete nothing. */
+  massRemovalFraction: 0.2,
+  /** How long a run's lock lasts if the run dies without releasing it. */
+  lockMs: 120_000,
+  /** Course folders the sync never reads (not yet cleared for publishing). */
+  skipFolderNames: ["uncommitted"],
+} as const;

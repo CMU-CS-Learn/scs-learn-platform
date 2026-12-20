@@ -19,24 +19,24 @@
 // Needs OPENAI_API_KEY, NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY
 // (loaded from .env.local by the npm script). Never prints any of them.
 
-import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { createClient } from "@supabase/supabase-js";
-import { CHUNKING, EMBEDDING } from "../lib/tutor/config.ts";
-import { embedTexts, estimateTokens, toVectorLiteral } from "../lib/tutor/embeddings.ts";
+import { embedTexts } from "../lib/tutor/embeddings.ts";
 import {
-  chunkCues,
-  courseTitleFromLectureTitle,
-  courseTitleFromPath,
-  lectureTitleFromPublishTitle,
+  buildLecture,
+  parsePublishJson,
+  upsertTutorCourse,
+  usdFor,
+  writeLecture,
+  type BuiltLecture,
+  type PublishInfo,
+} from "../lib/tutor/ingest.ts";
+import {
   isExcludedPath,
   parseLectureFilename,
-  parseSrt,
   pickCanonicalFiles,
   type CandidateFile,
-  type Chapter,
-  type TranscriptChunk,
 } from "../lib/tutor/transcripts.ts";
 
 // ---------- args ----------
@@ -49,10 +49,6 @@ const DIR = resolve(arg("dir") ?? "../transcripts");
 const DRY_RUN = args.includes("--dry-run");
 const BUDGET_USD = Number(arg("budget") ?? "10");
 const ONLY = new Set((arg("only") ?? "").split(",").map((s) => s.trim()).filter(Boolean));
-const EMBED_BATCH = 96;
-const WRITE_BATCH = 100;
-
-const usdFor = (tokens: number) => (tokens / 1_000_000) * EMBEDDING.pricePerMillion;
 
 // ---------- discover files ----------
 function walk(dir: string, out: string[] = []): string[] {
@@ -65,8 +61,6 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-type PublishInfo = { title?: string; topic?: string; lectureNumber?: number; chapters: Chapter[] };
-
 function readPublishJson(srtPath: string, lectureKey: string): PublishInfo | null {
   const dir = dirname(srtPath);
   const raw = basename(srtPath).replace(/\.srt$/i, "");
@@ -74,80 +68,22 @@ function readPublishJson(srtPath: string, lectureKey: string): PublishInfo | nul
   for (const p of candidates) {
     if (!existsSync(p)) continue;
     try {
-      const j = JSON.parse(readFileSync(p, "utf8"));
-      const chapters: Chapter[] = (j.layers?.lecture?.chapters ?? j.chapters ?? [])
-        .filter((c: { seconds?: unknown; title?: unknown }) => typeof c?.seconds === "number" && typeof c?.title === "string")
-        .map((c: { seconds: number; title: string }) => ({ seconds: c.seconds, title: c.title }));
-      return {
-        title: typeof j.title === "string" ? j.title : undefined,
-        topic: typeof j.layers?.lecture?.topic === "string" ? j.layers.lecture.topic : undefined,
-        lectureNumber: typeof j.layers?.lecture?.lecture_number === "number" ? j.layers.lecture.lecture_number : undefined,
-        chapters,
-      };
+      const info = parsePublishJson(JSON.parse(readFileSync(p, "utf8")));
+      if (info) return info;
     } catch {
-      console.warn(`  ! could not parse ${p}; continuing without it`);
+      // fall through to the warning
     }
+    console.warn(`  ! could not parse ${p}; continuing without it`);
   }
   return null;
 }
 
-type Lecture = {
-  file: CandidateFile;
-  courseTitle: string | null;
-  lectureTitle: string;
-  lectureNumber: number;
-  topic: string | null;
-  sourceKey: string;
-  sourceHash: string;
-  chunks: (TranscriptChunk & { embedInput: string; contentHash: string })[];
-  estTokens: number;
-};
+type Lecture = BuiltLecture & { file: CandidateFile };
 
-function sha256(s: string) {
-  return createHash("sha256").update(s).digest("hex");
-}
-
-function buildLecture(file: CandidateFile): Lecture {
+function loadLecture(file: CandidateFile): Lecture {
   const srt = readFileSync(file.path, "utf8");
-  const pub = readPublishJson(file.path, file.lectureKey);
-  const courseTitle =
-    (pub?.title && courseTitleFromLectureTitle(pub.title, file.courseNumber)) ||
-    courseTitleFromPath(file.path, file.courseNumber);
-  const topic = pub?.topic ?? null;
-  // Prefer the published title ("Lecture 2: Transformer Language Models"); its
-  // number is the one students see, which can differ from the file's L-number.
-  const published = pub?.title ? lectureTitleFromPublishTitle(pub.title) : null;
-  const lectureNumber = published?.number ?? pub?.lectureNumber ?? file.lectureNumber;
-  const lectureTitle = published?.title ?? `Lecture ${lectureNumber}${topic ? `: ${topic}` : ""}`;
-
-  const raw = chunkCues(parseSrt(srt), {
-    wordsPerChunk: CHUNKING.wordsPerChunk,
-    overlap: CHUNKING.overlap,
-    chapters: pub?.chapters ?? [],
-  });
-  const chunks = raw.map((c) => {
-    // A one-line header tells the embedding which lecture and section the
-    // words come from; the stored chunk_text stays the raw transcript.
-    const header = [
-      `${file.courseNumber}${courseTitle ? ` ${courseTitle}` : ""}, ${lectureTitle}`,
-      c.chapter ? `Section: ${c.chapter}` : null,
-    ]
-      .filter(Boolean)
-      .join(". ");
-    const embedInput = `${header}\n${c.text}`;
-    return { ...c, embedInput, contentHash: sha256(`${EMBEDDING.model}|${embedInput}`) };
-  });
-  return {
-    file,
-    courseTitle,
-    lectureTitle,
-    lectureNumber,
-    topic,
-    sourceKey: `caption:${file.lectureKey}`,
-    sourceHash: sha256(`v${CHUNKING.version}|${EMBEDDING.model}|${JSON.stringify(pub ?? {})}|${srt}`),
-    chunks,
-    estTokens: chunks.reduce((n, c) => n + estimateTokens(c.embedInput), 0),
-  };
+  const publish = readPublishJson(file.path, file.lectureKey);
+  return { ...buildLecture({ file, srt, publish, courseFolder: file.path }), file };
 }
 
 // ---------- main ----------
@@ -179,7 +115,7 @@ async function main() {
       `${files.length} distinct lectures.`,
   );
 
-  const lectures = files.map(buildLecture).filter((l) => {
+  const lectures = files.map(loadLecture).filter((l) => {
     if (l.chunks.length === 0) console.warn(`  ! ${l.file.lectureKey}: transcript is empty, skipping`);
     return l.chunks.length > 0;
   });
@@ -223,99 +159,38 @@ async function main() {
   let embeddedChunks = 0;
   let reusedChunks = 0;
   let skippedLectures = 0;
+  let usedUsd = 0;
+  const guard = {
+    canSpend: (usd: number) => usedUsd + usd <= BUDGET_USD,
+    spent: (usd: number) => {
+      usedUsd += usd;
+    },
+  };
 
   for (const course of planned) {
     const first = course.lectures[0];
     const title = course.lectures.find((l) => l.courseTitle)?.courseTitle ?? first.file.courseNumber;
-    const { data: courseRow, error: courseErr } = await db
-      .from("tutor_courses")
-      .upsert(
-        { code: course.code, term: first.file.term, course_number: first.file.courseNumber, title },
-        { onConflict: "code" },
-      )
-      .select("id")
-      .single();
-    if (courseErr || !courseRow) throw new Error(`tutor_courses upsert failed for ${course.code}: ${courseErr?.message}`);
-    const courseId = courseRow.id as string;
+    const courseId = await upsertTutorCourse(db, {
+      code: course.code,
+      term: first.file.term,
+      courseNumber: first.file.courseNumber,
+      title,
+    });
     console.log(`\n${course.code} ${title}`);
 
     for (const lec of course.lectures) {
-      // Existing chunks for this source: skip entirely if the source is unchanged,
-      // otherwise reuse vectors for chunks whose content hash is unchanged.
-      const { data: existing, error: exErr } = await db
-        .from("lesson_embeddings")
-        .select("chunk_index, content_hash, source_hash, embedding")
-        .eq("source_key", lec.sourceKey);
-      if (exErr) throw new Error(`read existing chunks failed: ${exErr.message}`);
-
-      if (
-        existing &&
-        existing.length === lec.chunks.length &&
-        existing.every((r) => r.source_hash === lec.sourceHash)
-      ) {
+      const r = await writeLecture(db, courseId, lec, embedTexts, guard);
+      usedTokens += r.tokens;
+      if (r.status === "unchanged") {
         skippedLectures++;
-        console.log(`  = ${lec.file.lectureKey} unchanged (${existing.length} chunks)`);
+        console.log(`  = ${lec.file.lectureKey} unchanged (${r.reused} chunks)`);
         continue;
       }
-
-      const reuse = new Map<string, string>();
-      for (const r of existing ?? []) if (r.embedding) reuse.set(r.content_hash, r.embedding as string);
-      const toEmbed = lec.chunks.filter((c) => !reuse.has(c.contentHash));
-
-      const vectors = new Map<string, string>();
-      for (let i = 0; i < toEmbed.length; i += EMBED_BATCH) {
-        const batch = toEmbed.slice(i, i + EMBED_BATCH);
-        const est = batch.reduce((n, c) => n + estimateTokens(c.embedInput), 0);
-        if (usdFor(usedTokens + est) > BUDGET_USD) {
-          throw new Error(`Stopping: the next batch would pass the $${BUDGET_USD} budget (used ${usedTokens} tokens).`);
-        }
-        const { vectors: vs, tokens } = await embedTexts(batch.map((c) => c.embedInput));
-        usedTokens += tokens;
-        batch.forEach((c, j) => vectors.set(c.contentHash, toVectorLiteral(vs[j])));
-      }
-      embeddedChunks += toEmbed.length;
-      reusedChunks += lec.chunks.length - toEmbed.length;
-
-      const rows = lec.chunks.map((c) => ({
-        tutor_course_id: courseId,
-        source_type: "caption",
-        source_key: lec.sourceKey,
-        chunk_index: c.chunkIndex,
-        chunk_text: c.text,
-        metadata: {
-          course_code: lec.file.courseCode,
-          lecture_key: lec.file.lectureKey,
-          lecture_number: lec.lectureNumber,
-          lecture_title: lec.lectureTitle,
-          topic: lec.topic,
-          chapter: c.chapter,
-          t0: c.t0,
-          t1: c.t1,
-        },
-        content_hash: c.contentHash,
-        source_hash: lec.sourceHash,
-        embedding_model: EMBEDDING.model,
-        embedding: vectors.get(c.contentHash) ?? reuse.get(c.contentHash)!,
-      }));
-
-      // Upsert by (source_key, chunk_index), then trim chunks past the new end,
-      // so a source is never left empty mid-update.
-      for (let i = 0; i < rows.length; i += WRITE_BATCH) {
-        const { error } = await db
-          .from("lesson_embeddings")
-          .upsert(rows.slice(i, i + WRITE_BATCH), { onConflict: "source_key,chunk_index" });
-        if (error) throw new Error(`write chunks failed for ${lec.file.lectureKey}: ${error.message}`);
-      }
-      const { error: trimErr } = await db
-        .from("lesson_embeddings")
-        .delete()
-        .eq("source_key", lec.sourceKey)
-        .gte("chunk_index", rows.length);
-      if (trimErr) throw new Error(`trim failed for ${lec.file.lectureKey}: ${trimErr.message}`);
-
+      embeddedChunks += r.embedded;
+      reusedChunks += r.reused;
       console.log(
-        `  + ${lec.file.lectureKey} ${lec.lectureTitle.slice(0, 60)}: ${rows.length} chunks ` +
-          `(${toEmbed.length} embedded, ${rows.length - toEmbed.length} reused)`,
+        `  + ${lec.file.lectureKey} ${lec.lectureTitle.slice(0, 60)}: ${lec.chunks.length} chunks ` +
+          `(${r.embedded} embedded, ${r.reused} reused)`,
       );
     }
 

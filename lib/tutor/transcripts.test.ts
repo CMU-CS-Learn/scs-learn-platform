@@ -27,6 +27,17 @@ test("parseLectureFilename accepts final and versioned names", () => {
   assert.equal(parseLectureFilename("s26_15-110_L01.srt")?.term, "S26");
 });
 
+test("parseLectureFilename keeps the full code of cross-listed courses", () => {
+  assert.deepEqual(parseLectureFilename("F26_10-301-601_L02.srt"), {
+    lectureKey: "F26_10-301-601_L02",
+    courseCode: "F26_10-301-601",
+    term: "F26",
+    courseNumber: "10-301",
+    lectureNumber: 2,
+    version: 0,
+  });
+  assert.equal(parseLectureFilename("F26_10-301-601_L02_v3.srt")?.version, 3);
+});
 test("parseLectureFilename rejects translations and pipeline JSON", () => {
   assert.equal(parseLectureFilename("F26_10-423_L04.es.srt"), null);
   assert.equal(parseLectureFilename("F26_10-423_L04.publish.json"), null);

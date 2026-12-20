@@ -29,23 +29,27 @@ export type TranscriptChunk = {
   chapter: string | null;
 };
 
-// F26_10-423_L04.srt, F26_10-423_L04_v4.srt. Anything else (translations such
-// as F26_10-423_L04.es.srt, timeline/final/publish JSON) does not match.
-const LECTURE_FILE = /^([FSM]\d{2})_(\d{2}-\d{3})_L(\d+)(?:_v(\d+))?\.srt$/i;
+// F26_10-423_L04.srt, F26_10-423_L04_v4.srt, and cross-listed codes such as
+// F26_10-301-601_L02.srt. Anything else (translations such as
+// F26_10-423_L04.es.srt, timeline/final/publish JSON) does not match.
+const LECTURE_FILE = /^([FSM]\d{2})_(\d{2}-\d{3})((?:-\d{3})*)_L(\d+)(?:_v(\d+))?\.srt$/i;
 
 export function parseLectureFilename(fileName: string): LectureFile | null {
   const m = LECTURE_FILE.exec(fileName);
   if (!m) return null;
   const term = m[1].toUpperCase();
+  // A cross-listed course keeps its full code (10-301-601) in keys; the first
+  // number is the one platform courses and titles use.
   const courseNumber = m[2];
-  const lectureNumber = Number(m[3]);
+  const fullNumber = `${m[2]}${m[3]}`;
+  const lectureNumber = Number(m[4]);
   return {
-    lectureKey: `${term}_${courseNumber}_L${m[3].padStart(2, "0")}`,
-    courseCode: `${term}_${courseNumber}`,
+    lectureKey: `${term}_${fullNumber}_L${m[4].padStart(2, "0")}`,
+    courseCode: `${term}_${fullNumber}`,
     term,
     courseNumber,
     lectureNumber,
-    version: m[4] ? Number(m[4]) : 0,
+    version: m[5] ? Number(m[5]) : 0,
   };
 }
 

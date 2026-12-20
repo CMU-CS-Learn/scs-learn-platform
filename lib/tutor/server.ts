@@ -11,6 +11,8 @@ export type TutorCourse = {
   courseNumber: string;
   title: string;
   lectureCount: number;
+  /** Code of the linked platform course (e.g. "17-445"), if any. */
+  platformCourseCode: string | null;
 };
 
 export class TutorNotConfiguredError extends Error {}
@@ -22,10 +24,17 @@ function db() {
 }
 
 /** Courses with ingested material, newest term first. */
+// The embedded courses(code) relation comes back as an object or a one-item array.
+function platformCode(rel: unknown): string | null {
+  const row = Array.isArray(rel) ? rel[0] : rel;
+  const code = (row as { code?: unknown } | null)?.code;
+  return typeof code === "string" ? code : null;
+}
+
 export async function listTutorCourses(): Promise<TutorCourse[]> {
   const { data, error } = await db()
     .from("tutor_courses")
-    .select("id, code, term, course_number, title, lecture_count")
+    .select("id, code, term, course_number, title, lecture_count, courses(code)")
     .gt("lecture_count", 0);
   if (error) throw new Error(`tutor_courses: ${error.message}`);
   const termRank = (t: string) => Number(t.slice(1)) * 10 + ({ S: 1, M: 2, F: 3 }[t[0]] ?? 0);
@@ -37,6 +46,7 @@ export async function listTutorCourses(): Promise<TutorCourse[]> {
       courseNumber: r.course_number as string,
       title: r.title as string,
       lectureCount: r.lecture_count as number,
+      platformCourseCode: platformCode(r.courses),
     }))
     .sort((a, b) => termRank(b.term) - termRank(a.term) || a.courseNumber.localeCompare(b.courseNumber));
 }

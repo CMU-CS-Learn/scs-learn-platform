@@ -1145,3 +1145,43 @@
 @media (max-width:600px){:where(.c-footer) .f6top{grid-template-columns:repeat(2,minmax(0,1fr));gap:36px 20px}:where(.c-footer) .f6mark img{height:48px}}
 /* Clear the hanging university logo at the top of the course and instructor heroes. */
 @media (min-width:901px){:where(.p-course) .vxcr,:where(.p-instructor) .vxcr{padding-top:56px}}
+
+/* ---------- About: charter (mission hero, opening, promise, how we build) ---------- */
+:where(.p-about) .amission{margin:0 auto;max-width:20em;font-size:clamp(34px,4vw,var(--fs-display));font-weight:400;line-height:1.12;letter-spacing:-0.02em;text-wrap:balance}
+:where(.p-about) .aopen{padding:112px 0 104px}
+:where(.p-about) .aopen .h2{margin:0;font-size:var(--fs-h2);line-height:1.15;text-wrap:balance}
+:where(.p-about) .aopen-in{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:80px;align-items:start}
+:where(.p-about) .aopen-body{max-width:42em;display:grid;gap:20px}
+:where(.p-about) .aopen-body p{margin:0;font-size:20px;line-height:1.6;color:var(--ink-2)}
+:where(.p-about) .aopen-body p:first-child{font-family:var(--font-serif);font-size:26px;line-height:1.45;color:var(--black)}
+:where(.p-about) .plead{margin:20px 0 0;font-size:var(--fs-body-l);color:var(--iron)}
+:where(.p-about) .pgrid{list-style:none;margin:0;padding:0;grid-template-columns:repeat(6,minmax(0,1fr))}
+:where(.p-about) .pgrid .wc5{grid-column:span 2}
+:where(.p-about) .pgrid .wc5:nth-child(n+4){grid-column:span 3}
+:where(.p-about) .pgrid .wc5 .wbig{margin:22px 0 18px}
+:where(.p-about) .pcap{margin:0 0 14px;font-size:var(--fs-small);font-weight:600;color:var(--iron)}
+:where(.p-about) .pbuild{font-family:var(--font-serif)}
+:where(.p-about) .pcur{display:inline-block;width:.08em;height:.8em;margin-left:.08em;background:var(--cmu-red);vertical-align:-.05em;animation:p-about-blink 1.1s steps(1) infinite}
+@keyframes p-about-blink{50%{opacity:0}}
+:where(.p-about) .ahow{padding-top:112px;padding-bottom:32px}
+:where(.p-about) .ahow .h2{text-align:center}
+:where(.p-about) .ahow ol{list-style:none;margin:40px 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px;counter-reset:how}
+:where(.p-about) .ahow li{counter-increment:how;border-top:4px solid var(--black);padding-top:18px}
+:where(.p-about) .ahow li::before{content:"0" counter(how);display:block;font-size:var(--fs-small);font-weight:700;color:var(--cmu-red);letter-spacing:.08em}
+:where(.p-about) .ahow h3{margin:8px 0 0;font-family:var(--font-serif);font-size:var(--fs-h4);line-height:1.2}
+:where(.p-about) .ahow p{margin:10px 0 0;font-size:var(--fs-body);line-height:1.55;color:var(--iron)}
+@media (max-width:1000px){
+  :where(.p-about) .aopen-in{grid-template-columns:minmax(0,1fr);gap:36px}
+  :where(.p-about) .pgrid .wc5,:where(.p-about) .pgrid .wc5:nth-child(n+4){grid-column:span 3}
+  :where(.p-about) .pgrid .wc5:last-child{grid-column:1 / -1}
+  :where(.p-about) .ahow ol{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:640px){
+  :where(.p-about) .aopen{padding:72px 0}
+  :where(.p-about) .aopen .h2{font-size:var(--fs-h2)}
+  :where(.p-about) .aopen-body p:first-child{font-size:22px}
+  :where(.p-about) .aopen-body p{font-size:18px}
+  :where(.p-about) .pgrid{grid-template-columns:minmax(0,1fr)}
+  :where(.p-about) .pgrid .wc5,:where(.p-about) .pgrid .wc5:nth-child(n+4){grid-column:auto}
+  :where(.p-about) .ahow{padding-top:72px}
+  :where(.p-about) .ahow ol{grid-template-columns:minmax(0,1fr)}}
+@media (prefers-reduced-motion:reduce){:where(.p-about) .pcur{animation:none}}

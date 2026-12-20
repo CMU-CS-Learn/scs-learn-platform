@@ -48,15 +48,24 @@ export type PublishInfo = { title?: string; topic?: string; lectureNumber?: numb
  */
 export function parsePublishJson(raw: unknown): PublishInfo | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const j = raw as Record<string, any>;
-  const list = j.layers?.lecture?.chapters ?? j.chapters ?? [];
+  type Raw = {
+    title?: unknown;
+    chapters?: unknown;
+    layers?: { lecture?: { chapters?: unknown; topic?: unknown; lecture_number?: unknown } };
+  };
+  const j = raw as Raw;
+  const lecture = j.layers?.lecture;
+  const list = lecture?.chapters ?? j.chapters ?? [];
   const chapters: Chapter[] = (Array.isArray(list) ? list : [])
     .filter((c: { seconds?: unknown; title?: unknown }) => typeof c?.seconds === "number" && typeof c?.title === "string")
     .map((c: { seconds: number; title: string }) => ({ seconds: c.seconds, title: c.title }));
+  const title = j.title;
+  const topic = lecture?.topic;
+  const lectureNumber = lecture?.lecture_number;
   return {
-    title: typeof j.title === "string" ? j.title : undefined,
-    topic: typeof j.layers?.lecture?.topic === "string" ? j.layers.lecture.topic : undefined,
-    lectureNumber: typeof j.layers?.lecture?.lecture_number === "number" ? j.layers.lecture.lecture_number : undefined,
+    title: typeof title === "string" ? title : undefined,
+    topic: typeof topic === "string" ? topic : undefined,
+    lectureNumber: typeof lectureNumber === "number" ? lectureNumber : undefined,
     chapters,
   };
 }

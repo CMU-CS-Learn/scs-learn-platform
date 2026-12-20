@@ -87,7 +87,15 @@ export function lecturesInFinalFolder(
     });
   }
   const lectures = pickCanonicalFiles(candidates).map((c) => {
-    const { item, path: _path, mtimeMs: _m, ...file } = c as CandidateFile & { item: Item };
+    const { item } = c as CandidateFile & { item: Item };
+    const file = {
+      lectureKey: c.lectureKey,
+      courseCode: c.courseCode,
+      term: c.term,
+      courseNumber: c.courseNumber,
+      lectureNumber: c.lectureNumber,
+      version: c.version,
+    };
     const base = item.name.replace(/\.srt$/i, "");
     const sidecar = (ext: string) => byName.get(`${base}${ext}`) ?? byName.get(`${file.lectureKey}${ext}`) ?? null;
     const publish = sidecar(".publish.json");

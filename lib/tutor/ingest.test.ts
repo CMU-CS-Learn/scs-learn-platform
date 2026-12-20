@@ -8,6 +8,7 @@ import {
   parsePublishJson,
   writeLecture,
 } from "./ingest.ts";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseLectureFilename } from "./transcripts.ts";
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -94,7 +95,7 @@ function fakeDb(results: Record<string, { data?: unknown; error?: { message: str
     from(table: string) {
       const rec = { table, ops: [] as [string, unknown[]][] };
       calls.push(rec);
-      const builder: any = new Proxy(
+      const builder: object = new Proxy(
         {},
         {
           get(_t, prop: string) {
@@ -112,7 +113,7 @@ function fakeDb(results: Record<string, { data?: unknown; error?: { message: str
       return builder;
     },
   };
-  return { db: db as any, calls };
+  return { db: db as unknown as SupabaseClient, calls };
 }
 
 test("deleteCaptionSource: deletes only caption rows of that source", async () => {

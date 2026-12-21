@@ -153,6 +153,67 @@ body {
   border: none;
 }
 
+/* AI tutor source viewer: PDF pages drawn with pdf.js. The text layer rules
+   are the essentials of pdfjs-dist/web/pdf_viewer.css (.textLayer): invisible
+   text runs positioned over the canvas, scaled by --total-scale-factor. */
+.tutor-pdf {
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+}
+.tutor-pdf-page {
+  position: relative;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.15);
+}
+.tutor-pdf-page canvas {
+  display: block;
+}
+.tutor-pdf-caption {
+  margin: 0 0 0.5rem;
+  font-size: 11px;
+  color: #9ca3af;
+}
+.tutor-pdf .textLayer {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  z-index: 0;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.tutor-pdf .textLayer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+.tutor-pdf .textLayer > :not(.markedContent),
+.tutor-pdf .textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.tutor-pdf .textLayer .markedContent {
+  display: contents;
+}
+.tutor-hl {
+  background: rgb(253 224 71 / 0.5);
+  border-radius: 2px;
+  color: inherit;
+}
+
 /* Topic lesson — three optional sections in the center content column */
 .topic-lesson {
   width: 100%;

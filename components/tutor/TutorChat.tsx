@@ -5,11 +5,15 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ArrowUp, BookOpenText, Clock, RotateCcw, Sparkles, Square } from "lucide-react";
 import { card } from "@/components/app/ui";
+import SourceViewer from "./SourceViewer";
 
 type Course = { id: string; code: string; term: string; courseNumber: string; title: string; lectureCount: number };
 
 type Source = {
   n: number;
+  id: string;
+  sourceType: string;
+  viewable: boolean;
   lectureTitle: string;
   lectureNumber: number | null;
   chapter: string | null;
@@ -56,6 +60,9 @@ export default function TutorChat({
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [openSource, setOpenSource] = useState<string | null>(null);
+  // A slide/PDF or notes source open in the document viewer, and the turn it
+  // was opened from (to scroll back to it).
+  const [viewing, setViewing] = useState<{ chunkId: string; label: string; turnId: string } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const course = useMemo(() => courses.find((c) => c.id === courseId) ?? courses[0], [courses, courseId]);
@@ -77,6 +84,21 @@ export default function TutorChat({
 
   function update(id: string, patch: (t: Turn) => Partial<Turn>) {
     setTurns((ts) => ts.map((t) => (t.id === id ? { ...t, ...patch(t) } : t)));
+  }
+
+  /** Slide and notes sources open in the viewer; lecture sources toggle their snippet. */
+  function openChip(turnId: string, s: Source, key: string) {
+    if (s.viewable && s.id) {
+      setViewing({ chunkId: s.id, label: [s.lectureTitle, s.chapter].filter(Boolean).join(" · "), turnId });
+      return;
+    }
+    setOpenSource(openSource === key ? null : key);
+  }
+
+  function closeViewer() {
+    const turnId = viewing?.turnId;
+    setViewing(null);
+    if (turnId) requestAnimationFrame(() => document.getElementById(`tutor-turn-${turnId}`)?.scrollIntoView({ block: "start" }));
   }
 
   async function ask(question: string) {
@@ -184,7 +206,9 @@ export default function TutorChat({
       </div>
       )}
 
-      <div className="flex flex-1 flex-col gap-5" aria-live="polite">
+      {viewing && <SourceViewer key={viewing.chunkId} chunkId={viewing.chunkId} label={viewing.label} onClose={closeViewer} />}
+
+      <div className={`flex flex-1 flex-col gap-5 ${viewing ? "hidden" : ""}`} aria-live="polite">
         {turns.length === 0 && (
           <div className={`${card} flex flex-col items-center gap-3 px-6 py-10 text-center`}>
             <span className="flex h-11 w-11 items-center justify-center rounded-full bg-primary/10 text-primary">
@@ -201,7 +225,7 @@ export default function TutorChat({
         )}
 
         {turns.map((t) => (
-          <div key={t.id} className="flex flex-col gap-3">
+          <div key={t.id} id={`tutor-turn-${t.id}`} className="flex scroll-mt-4 flex-col gap-3">
             <div className="ml-auto max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-gray-900 px-4 py-2.5 text-sm text-white">
               {t.question}
             </div>
@@ -215,12 +239,12 @@ export default function TutorChat({
                         const m = /^#cite-(\d+)$/.exec(href ?? "");
                         if (!m) return <span className="underline">{children}</span>;
                         const key = `${t.id}:${m[1]}`;
-                        const exists = t.sources.some((s) => s.n === Number(m[1]));
-                        if (!exists) return null;
+                        const source = t.sources.find((s) => s.n === Number(m[1]));
+                        if (!source) return null;
                         return (
                           <button
                             type="button"
-                            onClick={() => setOpenSource(openSource === key ? null : key)}
+                            onClick={() => openChip(t.id, source, key)}
                             className="mx-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary/10 px-1.5 align-text-top text-[11px] font-bold text-primary hover:bg-primary/20"
                             aria-label={`Source ${m[1]}`}
                           >
@@ -251,7 +275,7 @@ export default function TutorChat({
 
               {t.sources.length > 0 && (
                 <div className="mt-4 border-t border-gray-100 pt-3">
-                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">From the lectures</p>
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Sources</p>
                   <ul className="flex flex-col gap-1.5">
                     {t.sources.map((s) => {
                       const key = `${t.id}:${s.n}`;
@@ -260,7 +284,7 @@ export default function TutorChat({
                         <li key={key}>
                           <button
                             type="button"
-                            onClick={() => setOpenSource(open ? null : key)}
+                            onClick={() => openChip(t.id, s, key)}
                             className={`flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-gray-50 ${open ? "bg-gray-50" : ""}`}
                             aria-expanded={open}
                           >
@@ -295,7 +319,7 @@ export default function TutorChat({
         <div ref={endRef} />
       </div>
 
-      <div className="sticky bottom-0 -mx-4 bg-gradient-to-t from-gray-50 via-gray-50 to-transparent px-4 pb-4 pt-6 sm:-mx-6 sm:px-6">
+      <div className={`sticky bottom-0 -mx-4 ${viewing ? "hidden" : ""} bg-gradient-to-t from-gray-50 via-gray-50 to-transparent px-4 pb-4 pt-6 sm:-mx-6 sm:px-6`}>
         {notice && (
           <p role="alert" className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
             {notice}

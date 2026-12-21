@@ -290,12 +290,27 @@ class BackupStore:
         return capture_id
 
 
+def keygen_command(output):
+    """age-keygen arguments for a classic X25519 key pair.
+
+    age 1.4 generates post-quantum hybrid keys by default and takes -pq=false for X25519. Older releases
+    only make X25519 keys and reject the flag, so it is passed only when the installed help lists it.
+    """
+    try:
+        usage = subprocess.run(["age-keygen", "-h"], stdin=subprocess.DEVNULL, capture_output=True,
+                               text=True, encoding="utf-8", env=process_env())
+    except FileNotFoundError:
+        raise BackupError("Create one-time readback key failed. Install age-keygen and put it on PATH.") from None
+    classic = ["-pq=false"] if "-pq" in usage.stdout + usage.stderr else []
+    return ["age-keygen", *classic, "--output", str(output)]
+
+
 def one_time_identity(directory):
     """Create a capture-only age key in private scratch. It is deleted before the receipt is printed."""
     keys = directory / "readback-key"
     keys.mkdir(mode=0o700)
     identity = keys / "identity.txt"
-    run(["age-keygen", "--output", str(identity)], "Create one-time readback key")
+    run(keygen_command(identity), "Create one-time readback key")
     recipient = run(["age-keygen", "-y", str(identity)], "Read one-time readback recipient", capture=True).strip()
     if not AGE_RECIPIENT.fullmatch(recipient):
         raise BackupError("age-keygen returned an unexpected one-time recipient.")
@@ -369,7 +384,8 @@ def verify_archives(directory, manifest):
 def capture(args, database, store, directory):
     recipient = required_env("BACKUP_AGE_RECIPIENT")
     if not AGE_RECIPIENT.fullmatch(recipient):
-        raise BackupError("BACKUP_AGE_RECIPIENT must be a public X25519 age recipient.")
+        raise BackupError("BACKUP_AGE_RECIPIENT must be a public X25519 age recipient. "
+                          "On age 1.4 or newer, create the key pair with age-keygen -pq=false.")
     store.require_private_bucket()
     readback_identity, readback_recipient = one_time_identity(directory)
     if readback_recipient == recipient:

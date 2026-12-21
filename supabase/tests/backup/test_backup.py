@@ -28,6 +28,7 @@ BackupError = BACKUP["BackupError"]
 main = BACKUP["main"]
 real_run = BACKUP["run"]
 disposable_database = BACKUP["disposable_database"]
+keygen_command = BACKUP["keygen_command"]
 PROJECT = "abcdefghijklmnopqrst"
 OTHER_PROJECT = "zyxwvutsrqponmlkjihg"
 BUCKET = "scs-backup-fixture"
@@ -99,10 +100,10 @@ class BackupIntegrationTest(unittest.TestCase):
         cls.addClassCleanup(fixture.cleanup)
         directory = Path(fixture.name)
         cls.identity = directory / "recovery-key.txt"
-        subprocess.run(["age-keygen", "-o", str(cls.identity)], check=True, stderr=subprocess.DEVNULL)
+        subprocess.run(keygen_command(cls.identity), check=True, stderr=subprocess.DEVNULL)
         recipient = subprocess.check_output(["age-keygen", "-y", str(cls.identity)], text=True).strip()
         cls.other_identity = directory / "other-key.txt"
-        subprocess.run(["age-keygen", "-o", str(cls.other_identity)], check=True, stderr=subprocess.DEVNULL)
+        subprocess.run(keygen_command(cls.other_identity), check=True, stderr=subprocess.DEVNULL)
         cls.other_recipient = subprocess.check_output(
             ["age-keygen", "-y", str(cls.other_identity)], text=True).strip()
         cls.commit = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()

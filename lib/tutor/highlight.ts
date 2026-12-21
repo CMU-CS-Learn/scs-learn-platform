@@ -7,7 +7,7 @@
 // The viewer hands us the same pdf.js items, so rebuilding the word sequence
 // the same way lets us find the chunk's words and the items that hold them.
 
-import { dropBuildPages, splitWords } from "./course-content.ts";
+import { dropBuildPages, MAX_WORD_CHARS, splitWords } from "./course-content.ts";
 
 /** One page's pdf.js text items, in order (textLayer.textContentItemsStr). */
 export type PageItems = { page: number; items: string[] };
@@ -83,9 +83,13 @@ export function locateChunk(chunkText: string, pages: PageItems[]): { refs: Item
 /** Character range of the chunk inside a notes body (htmlToText output). */
 export function locateInText(chunkText: string, fullText: string): { start: number; end: number } | null {
   const tokens: { w: string; start: number; end: number }[] = [];
+  // Cut long words into MAX_WORD_CHARS pieces, as splitWords did at ingestion.
   for (const m of fullText.matchAll(/\S+/g)) {
-    const w = norm(m[0]);
-    if (w) tokens.push({ w, start: m.index, end: m.index + m[0].length });
+    for (let i = 0; i < m[0].length; i += MAX_WORD_CHARS) {
+      const piece = m[0].slice(i, i + MAX_WORD_CHARS);
+      const w = norm(piece);
+      if (w) tokens.push({ w, start: m.index + i, end: m.index + i + piece.length });
+    }
   }
   const needle = splitWords(chunkText).map(norm).filter(Boolean);
   const run = findRun(

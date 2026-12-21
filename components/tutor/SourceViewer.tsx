@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, FileText } from "lucide-react";
+import type { PDFDocumentLoadingTask } from "pdfjs-dist";
 import { locateChunk, locateInText, type PageItems } from "@/lib/tutor/highlight";
 
 // Shows the document a tutor source came from, with the source's chunk
@@ -72,14 +73,16 @@ function PdfPages({ doc }: { doc: Extract<SourceDocument, { kind: "pdf" }> }) {
     const container = containerRef.current;
     if (!container) return;
     let cancelled = false;
-    let destroy: (() => void) | null = null;
+    // Set synchronously right after the cancelled check below, so cleanup
+    // always destroys a created task (and its worker).
+    let task: PDFDocumentLoadingTask | null = null;
     container.replaceChildren();
 
     (async () => {
       const pdfjs = await import("pdfjs-dist");
+      if (cancelled) return;
       pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
-      const task = pdfjs.getDocument({ url: doc.url });
-      destroy = () => void task.destroy();
+      task = pdfjs.getDocument({ url: doc.url });
       const pdf = await task.promise;
       if (cancelled) return;
 
@@ -149,7 +152,7 @@ function PdfPages({ doc }: { doc: Extract<SourceDocument, { kind: "pdf" }> }) {
 
     return () => {
       cancelled = true;
-      destroy?.();
+      void task?.destroy();
     };
   }, [doc]);
 

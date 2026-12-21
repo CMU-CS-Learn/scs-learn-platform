@@ -87,3 +87,12 @@ test("locateInText: finds character offsets across whitespace differences", () =
 test("locateInText: unrelated text returns null", () => {
   assert.equal(locateInText("x y", "a b c"), null);
 });
+
+test("locateInText: a long URL inside the passage is split like ingestion and still matches exactly", () => {
+  const body = "Intro. See https://www.cs.cmu.edu/~compeau/very/long/path/to/file.html for details on graphs.";
+  const passage = "See https://www.cs.cmu.edu/~compeau/very/long/path/to/file.html for details on graphs.";
+  const chunk = splitWords(passage).join(" ");
+  const r = locateInText(chunk, body);
+  assert.ok(r);
+  assert.equal(body.slice(r.start, r.end), passage);
+});

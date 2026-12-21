@@ -49,3 +49,8 @@ Official department directory headshots, background removed (rembg, u2net_human_
 | File | Used for | Source |
 |---|---|---|
 | scottylabs-mark.svg | Credit band above the footer ("Built with love by students in ScottyLabs.") | ScottyLabs' own header logo (Scotty dog line mark), the inline SVG in the site header at https://scottylabs.org; the "ScottyLabs" wordmark next to it is set in type |
+
+## v5 team page (`public/v5/team-*.jpg`)
+
+- Team headshots: the "Team headshots" folder in the CS Learn shared drive (Drive folder 1hdG0MRP2pdsEWMIWh_h6T3CHC9epMlcb), cropped to 4:5 at 640x800.
+- `team-carnegie.jpg`: Andrew Carnegie, 1913, Library of Congress, public domain (Wikimedia Commons, "Andrew Carnegie, three-quarter length portrait, seated, facing slightly left, 1913-crop.jpg"). Stands in for team members whose headshot has not arrived.

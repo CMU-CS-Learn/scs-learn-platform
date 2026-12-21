@@ -22,12 +22,18 @@ export type RetrievedChunk = {
     chapter?: string | null;
     t0?: number;
     t1?: number;
+    outline?: boolean;
   };
   similarity: number;
 };
 
 export type TutorSource = {
   n: number;
+  /** lesson_embeddings id, used to open the source in the viewer. */
+  id: string;
+  sourceType: string;
+  /** Slide/PDF and notes chunks open in the highlighting viewer; lectures and the outline do not. */
+  viewable: boolean;
   lectureTitle: string;
   lectureNumber: number | null;
   chapter: string | null;
@@ -44,6 +50,9 @@ export function toSources(chunks: RetrievedChunk[]): TutorSource[] {
     const t0 = typeof c.metadata.t0 === "number" ? c.metadata.t0 : null;
     return {
       n: i + 1,
+      id: c.id,
+      sourceType: c.source_type,
+      viewable: c.source_type === "pdf" || (c.source_type === "notes" && !c.metadata.outline),
       lectureTitle: c.metadata.lecture_title ?? c.source_key,
       lectureNumber: c.metadata.lecture_number ?? null,
       chapter: c.metadata.chapter ?? null,

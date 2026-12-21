@@ -66,3 +66,19 @@ test("sanitizeHistory keeps alternating, bounded, well-formed turns", () => {
   ]);
   assert.deepEqual(sanitizeHistory("nope", 6, 100), []);
 });
+
+test("toSources carries the chunk id and marks which sources open in the viewer", () => {
+  const [caption, pdf, notes, outline] = toSources([
+    chunk(),
+    chunk({ id: "p1", source_type: "pdf", metadata: { lecture_title: "Graph Theory Primer" } }),
+    chunk({ id: "n1", source_type: "notes", metadata: { lecture_title: "Entropy" } }),
+    chunk({ id: "o1", source_type: "notes", metadata: { lecture_title: "Unit: Graphs", outline: true } }),
+  ]);
+  assert.equal(caption.id, "c1");
+  assert.equal(caption.sourceType, "caption");
+  assert.equal(caption.viewable, false);
+  assert.equal(pdf.id, "p1");
+  assert.equal(pdf.viewable, true);
+  assert.equal(notes.viewable, true);
+  assert.equal(outline.viewable, false);
+});

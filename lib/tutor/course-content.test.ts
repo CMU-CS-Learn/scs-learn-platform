@@ -92,3 +92,10 @@ test("chunkPages splits long unbroken strings so chunks stay small", () => {
   assert.ok(c[0].text.startsWith("start ACGT"));
   assert.ok(c[c.length - 1].text.endsWith("end"));
 });
+
+test("pdfSourceKey matches the ingestion key: course code plus 16 hex of sha256(path)", async () => {
+  const { createHash } = await import("node:crypto");
+  const { pdfSourceKey } = await import("./source-key.ts");
+  const expected = `pdf:02-180:${createHash("sha256").update("a/b.pdf").digest("hex").slice(0, 16)}`;
+  assert.equal(pdfSourceKey("02-180", "a/b.pdf"), expected);
+});

@@ -24,6 +24,7 @@ import { createClient } from "@supabase/supabase-js";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { CHUNKING, EMBEDDING } from "../lib/tutor/config.ts";
 import { embedTexts, estimateTokens, toVectorLiteral } from "../lib/tutor/embeddings.ts";
+import { pdfSourceKey } from "../lib/tutor/source-key.ts";
 import {
   chunkPages,
   displayFileName,
@@ -184,7 +185,7 @@ async function main() {
       };
     });
     sources.push({
-      key: `pdf:${course.code}:${sha256(path).slice(0, 16)}`,
+      key: pdfSourceKey(course.code, path),
       type: "pdf",
       label: `${lesson.title} — ${fileName} (${pages.length} pages)`,
       lessonId: lesson.id,

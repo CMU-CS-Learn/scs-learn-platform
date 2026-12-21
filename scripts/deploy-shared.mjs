@@ -12,6 +12,9 @@ const devWorkflow = '.github/workflows/shared-dev.yml';
 const environments = ['dev', 'staging', 'production'];
 const shaPattern = /^[a-f0-9]{40}$/;
 const baseline = '20261126000000_baseline.sql';
+const supabaseApi = 'https://api.supabase.com';
+// Supabase takes Pro backups daily; two hours of slack keeps a run just before the next one from failing.
+const backupMaxAgeHours = 26;
 
 const historyQuery = String.raw`
 SELECT to_regclass('supabase_migrations.schema_migrations') IS NOT NULL AS has_history \gset
@@ -74,9 +77,6 @@ function readTargets(env) {
 
 function readDatabase(env, project) {
   const original = requireValue(env, 'DEPLOY_DATABASE_URL');
-  if (env.BACKUP_DATABASE_URL && env.BACKUP_DATABASE_URL !== original) {
-    throw new Error('BACKUP_DATABASE_URL must equal the deployment database URL.');
-  }
   try {
     const url = new URL(original);
     const host = url.hostname;
@@ -96,8 +96,8 @@ function readDatabase(env, project) {
   }
 }
 
-const secretKeys = ['DEPLOY_DATABASE_URL', 'BACKUP_DATABASE_URL', 'DEPLOY_DATABASE_CA_PEM', 'VERCEL_TOKEN', 'GH_TOKEN',
-  'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'SMOKE_EMAIL', 'SMOKE_PASSWORD'];
+const secretKeys = ['DEPLOY_DATABASE_URL', 'DEPLOY_DATABASE_CA_PEM', 'VERCEL_TOKEN', 'GH_TOKEN',
+  'SUPABASE_ACCESS_TOKEN', 'SMOKE_EMAIL', 'SMOKE_PASSWORD'];
 const minimumSecretLength = 8;
 const summaryLines = 15;
 
@@ -124,7 +124,6 @@ export function redact(text, secrets = []) {
     .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 [redacted]')
     .replace(/(--token(?:=|\s+))\S+/g, '$1[redacted]')
     .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, '[redacted-jwt]')
-    .replace(/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, '[redacted-aws-key]')
     .replace(/\b(?:vercel_|vcp_|ghp_|gho_|ghs_|github_pat_|sbp_)[A-Za-z0-9_]{12,}/g, '[redacted-token]');
 }
 
@@ -295,22 +294,25 @@ function migrationPlan(run, source, clientEnv) {
   return files.slice(applied.length);
 }
 
-function captureBackup(run, env, baseEnv, cwd, target, project, sha, database, cert) {
-  const backupEnv = { ...baseEnv, BACKUP_DATABASE_URL: database, BACKUP_DATABASE_SSL_ROOT_CERT: cert,
-    AWS_EC2_METADATA_DISABLED: 'true', AWS_CONFIG_FILE: '/dev/null', AWS_SHARED_CREDENTIALS_FILE: '/dev/null' };
-  for (const key of ['BACKUP_S3_BUCKET', 'BACKUP_S3_BUCKET_OWNER', 'BACKUP_AGE_RECIPIENT',
-    'AWS_REGION', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY']) {
-    backupEnv[key] = requireValue(env, key);
+// Production migrations need a Supabase backup to restore from. Point-in-Time Recovery covers any moment;
+// without it, the latest completed daily backup must be recent. Staging and dev are disposable.
+async function verifySupabaseBackup(json, env, project, now = Date.now()) {
+  const status = await json(new URL(`${supabaseApi}/v1/projects/${project}/database/backups`),
+    requireValue(env, 'SUPABASE_ACCESS_TOKEN'));
+  if (status?.pitr_enabled === true) {
+    console.log('Supabase Point-in-Time Recovery is enabled for this project.');
+    return;
   }
-  if (env.AWS_SESSION_TOKEN) backupEnv.AWS_SESSION_TOKEN = env.AWS_SESSION_TOKEN;
-  const bucket = backupEnv.BACKUP_S3_BUCKET;
-  const receipt = run('python3', ['scripts/db-backup.py', 'capture', '--environment', target, '--project-ref', project, '--commit', sha],
-    { cwd, env: backupEnv, summary: true });
-  const prefix = `s3://${bucket}/database-backups/${target}/${project}/`;
-  if (!receipt.startsWith(prefix) || !/^\d{8}T\d{12}Z-[a-f0-9]{32}-[a-f0-9]{64}\.age$/.test(receipt.slice(prefix.length))) {
-    throw new Error('Unexpected verified backup receipt.');
+  const latest = (Array.isArray(status?.backups) ? status.backups : [])
+    .filter(backup => backup?.status === 'COMPLETED')
+    .map(backup => Date.parse(backup.inserted_at))
+    .filter(time => Number.isFinite(time) && time <= now + 5 * 60_000)
+    .sort((a, b) => b - a)[0];
+  if (latest === undefined || now - latest > backupMaxAgeHours * 3_600_000) {
+    throw new Error(`Supabase has no completed backup from the last ${backupMaxAgeHours} hours. ` +
+      'Check Database > Backups in the Supabase dashboard before migrating.');
   }
-  console.log(`Verified database backup ${receipt}`);
+  console.log(`Latest completed Supabase backup: ${new Date(latest).toISOString()}.`);
 }
 
 function verifyStagingBundle(run, env, smoke, database) {
@@ -377,6 +379,7 @@ async function releaseShared(env, deps, secrets) {
     const config = targets[target];
     const database = readDatabase(env, config.supabaseRef);
     const ca = requireValue(env, 'DEPLOY_DATABASE_CA_PEM');
+    if (target === 'production') requireValue(env, 'SUPABASE_ACCESS_TOKEN');
     const baseEnv = { PATH: env.PATH ?? process.env.PATH, HOME: env.HOME ?? process.env.HOME, CI: 'true' };
     const hosting = createVercelRelease({ config, targets, target, sha, run, json, wait, baseEnv, token: requireValue(env, 'VERCEL_TOKEN') });
     if (run('git', ['rev-parse', 'HEAD'], { cwd, env: baseEnv }) !== sha) throw new Error('Checkout does not match the verified deployment SHA.');
@@ -421,10 +424,10 @@ async function releaseShared(env, deps, secrets) {
       console.log(`Pending migrations ${pending.join(', ')}`);
       const databaseWorkdir = join(scratch, 'database');
       cpSync(join(source, 'supabase'), join(databaseWorkdir, 'supabase'), { recursive: true });
-      if (target !== 'dev') {
-        await stage('database backup', async () => {
+      if (target === 'production') {
+        await stage('database backup check', async () => {
           await assertCurrent();
-          captureBackup(run, env, baseEnv, cwd, target, config.supabaseRef, sha, database.original, cert);
+          await verifySupabaseBackup(json, env, config.supabaseRef);
         });
       }
       await stage('database migration', async () => {

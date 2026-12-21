@@ -37,7 +37,7 @@ team and project IDs, domains, credentials and native deployment settings.
    Vercel identity can deploy and promote only its intended project. If token
    permissions can only be scoped by team, isolate production in a separate
    team or use a production-only account with project-level access. Scope all
-   Supabase migration and backup credentials to their corresponding target.
+   Supabase migration credentials to their corresponding target.
    [Vercel environment variables](https://vercel.com/docs/environment-variables)
 4. For existing hosted databases, complete the [read-only schema and history
    parity review](../supabase/README.md#read-only-production-parity-before-baseline-adoption)
@@ -79,17 +79,16 @@ by its explicit `playwright install` command.
 | Scope | Environment secrets | Environment variables |
 | --- | --- | --- |
 | Each GitHub environment | `DEPLOY_DATABASE_URL`, `DEPLOY_DATABASE_CA_PEM`, `VERCEL_TOKEN` | |
-| Staging and production backups | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` for temporary credentials | `AWS_REGION`, `BACKUP_S3_BUCKET`, `BACKUP_S3_BUCKET_OWNER`, `BACKUP_AGE_RECIPIENT` |
+| Production backup check | `SUPABASE_ACCESS_TOKEN`, a fine-grained Supabase access token with only the `backups_read` permission, for the production project | |
 | Staging smoke | `SMOKE_EMAIL`, `SMOKE_PASSWORD` | `SMOKE_COURSE_CODE`, `SMOKE_LESSON_ID`, `SMOKE_MEDIA_LESSON_ID`, `SMOKE_CORRECT_OPTION`, `SMOKE_MEDIA_PATH`, `SMOKE_BUNDLE_DESTINATION_ID`, `SMOKE_BUNDLE_VERSION`, `SMOKE_BUNDLE_SHA256` |
 
 `DEPLOY_DATABASE_URL` is a percent-encoded PostgreSQL URI targeting database
 `postgres` on port 5432 with `?sslmode=verify-full`. Use `postgres` as the direct
 connection user, or `postgres.<project-ref>` for the session pooler. Set
 `DEPLOY_DATABASE_CA_PEM` to the PEM trust certificate for that endpoint. The
-same URL and certificate are used for the pending check, Supabase CLI and backup.
-Use private S3 storage with the target-scoped IAM permissions in the
-[backup procedure](database-backup-recovery.md). The age recipient is public.
-Keep the recovery identity with its authorized custodian. Confirm the hosted
+same URL and certificate are used for the pending check and the Supabase CLI.
+`SUPABASE_ACCESS_TOKEN` is used only for production, to read the project's
+backup list through the Supabase Management API before migrating. Confirm the hosted
 PostgreSQL versions are supported by the runner's PostgreSQL 17 clients and
 update the runner pin before onboarding a newer database. For smoke, provision a staging-only learner, an
 assessment lesson with the expected quiz answer and a media lesson with the
@@ -133,11 +132,11 @@ in the group, later ones are canceled, and queued jobs start in arrival order
 without a guarantee. GitHub rejects `queue: max` combined with
 `cancel-in-progress: true`. GitHub Enterprise Server 3.19 documents no `queue`
 key. The ordering is not relied upon. The runner checks the protected `main`
-tip after obtaining the slot, before the candidate build, backup, migration
+tip after obtaining the slot, before the candidate build, backup check, migration
 and promotion, and at completion. A newer `main` commit stops an older
 candidate at the next check, even if GitHub starts it out of order. A write
 already accepted by a provider may complete. The next candidate rechecks
-database history and takes its own backup if it has pending migrations.
+database history and repeats the backup check if it has pending migrations.
 [GitHub Actions concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
 [Workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax)
 [Actions limits](https://docs.github.com/en/actions/reference/limits)
@@ -151,11 +150,14 @@ domain assigned. It requires the ready deployment's SHA metadata to match
 and checks that the app domain still serves the recorded deployment. A
 failed build stops the release before any database write.
 
-If migrations are pending, staging and production capture a fresh encrypted
-backup, decrypt its S3 readback with the capture-only key, and read both
-PostgreSQL archives before applying them. Shared dev applies
-pending migrations without a backup. An app-only release skips both backup and
-migration. Staging then verifies the smoke settings against the active bundle.
+If migrations are pending, production first checks through the Supabase
+Management API that the project has something to restore from: Point-in-Time
+Recovery enabled, or a completed backup from the last 26 hours (Pro takes one
+daily). Without one the release stops before the migration. Staging and shared
+dev are disposable and apply pending migrations without a check. An app-only
+release skips both. The maintainer also takes a logical backup with
+`scripts/db-backup.py` before a production migration window, as described in
+the [backup and recovery runbook](database-backup-recovery.md). Staging then verifies the smoke settings against the active bundle.
 Before promotion the runner repeats the hosting preflight and requires the
 domain to still serve the last known deployment. It promotes the candidate and
 checks the target alias.
@@ -176,9 +178,9 @@ working app.
 
 Failures name their stage, such as `candidate build failed`,
 `database migration failed` or `post-promotion checks failed`. For the Vercel
-CLI, Supabase CLI, backup script and staging smoke, the log includes the last
+CLI, Supabase CLI and staging smoke, the log includes the last
 15 lines of tool output. Configured secret values, database URLs, bearer
-tokens, `--token` arguments, JWTs, AWS access key IDs and PEM blocks are
+tokens, `--token` arguments, JWTs, Vercel, GitHub and Supabase tokens and PEM blocks are
 redacted, and each line is prefixed so it cannot act as a workflow command.
 If any configured secret is shorter than 8 characters, tool output is withheld.
 The `psql` and `git` output is never shown, because it can contain database
@@ -198,7 +200,8 @@ trigger rollback; that commit deploys next.
 Maintainer rollback after a migration:
 
 1. Keep production promotion disabled for later releases. Record the failed
-   run, the last known deployment and the verified backup receipt.
+   run, the last known deployment and the backup it can be restored from:
+   the logical backup file, or the Supabase backup time the run logged.
 2. Inspect the database history and the applied migrations. Decide whether
    the last known deployment works with the migrated schema. Only
    backward-compatible migrations make an app-only rollback safe.
@@ -247,7 +250,7 @@ flock --nonblock /var/lock/scs-learn-production.lock node scripts/deploy-shared.
 Use the same lock path for every operator on the designated runner. Keep
 production credentials restricted to that release path. The script checks the
 completed staging run, its SHA and that automated production was skipped before
-starting the same preflight, pending check, candidate build, backup,
+starting the same preflight, pending check, candidate build, backup check,
 migration, promotion, HTTPS checks and rollback rules. Record the deployment
-SHA, result, Vercel target, last known deployment and backup receipt when one
-was required.
+SHA, result, Vercel target, last known deployment and, when migrations ran,
+the backup it can be restored from.

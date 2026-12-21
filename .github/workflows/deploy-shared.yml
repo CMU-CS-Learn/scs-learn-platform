@@ -89,9 +89,8 @@ jobs:
           if ! apt-cache show postgresql-client-17 >/dev/null 2>&1; then
             sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           fi
-          sudo apt-get install -y age postgresql-client-17
+          sudo apt-get install -y postgresql-client-17
           echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
-          aws --version
       # Lifecycle scripts never run in this credentialed job. Playwright needs none; its
       # browser download is the explicit, locked CLI command below.
       - name: Install staging smoke dependencies
@@ -108,13 +107,7 @@ jobs:
           DEPLOY_DATABASE_URL: ${{ secrets.DEPLOY_DATABASE_URL }}
           DEPLOY_DATABASE_CA_PEM: ${{ secrets.DEPLOY_DATABASE_CA_PEM }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          BACKUP_S3_BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
-          BACKUP_S3_BUCKET_OWNER: ${{ vars.BACKUP_S3_BUCKET_OWNER }}
-          BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
-          AWS_REGION: ${{ vars.AWS_REGION }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
           SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
           SMOKE_COURSE_CODE: ${{ vars.SMOKE_COURSE_CODE }}

@@ -36,12 +36,7 @@ function fixture(t, target = 'staging') {
     DEPLOY_TARGETS_JSON: JSON.stringify(targets),
     DEPLOY_DATABASE_URL: `postgresql://postgres.${supabaseRef}:secret@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=verify-full`,
     DEPLOY_DATABASE_CA_PEM: '-----BEGIN CERTIFICATE-----\nmock\n-----END CERTIFICATE-----',
-    BACKUP_S3_BUCKET: 'isolated-backups',
-    BACKUP_S3_BUCKET_OWNER: '123456789012',
-    BACKUP_AGE_RECIPIENT: 'age1fixture',
-    AWS_REGION: 'us-east-1',
-    AWS_ACCESS_KEY_ID: 'scoped-access-key',
-    AWS_SECRET_ACCESS_KEY: 'scoped-secret-key',
+    SUPABASE_ACCESS_TOKEN: 'sbp_fixture_management_token',
     VERCEL_TOKEN: 'vercel-secret',
     GH_TOKEN: 'github-secret',
     GITHUB_ACTIONS: 'true',
@@ -83,16 +78,6 @@ function fixture(t, target = 'staging') {
         }
         steps.push('pending');
         return state.history;
-      }
-      if (name === 'python3') {
-        steps.push('backup');
-        assert.deepEqual(args, ['scripts/db-backup.py', 'capture', '--environment', target, '--project-ref', supabaseRef, '--commit', sha]);
-        assert.equal(options.env.BACKUP_DATABASE_URL, env.DEPLOY_DATABASE_URL);
-        assert.ok(options.env.BACKUP_DATABASE_SSL_ROOT_CERT.endsWith('db-ca.pem'));
-        assert.equal(options.summary, true);
-        if (state.supersedeDuringBackup) state.head = newer;
-        if (state.backupFailure) throw new Error(`backup ${state.backupFailure}`);
-        return state.backupResult ?? `s3://isolated-backups/database-backups/${target}/${supabaseRef}/20261126T161413012345Z-${'1'.repeat(32)}-${'a'.repeat(64)}.age`;
       }
       if (name === 'supabase') {
         steps.push('migrate');
@@ -139,7 +124,17 @@ function fixture(t, target = 'staging') {
       }
       throw new Error(`Unexpected command ${name}`);
     },
-    async json(url) {
+    async json(url, token) {
+      if (url.origin === 'https://api.supabase.com') {
+        steps.push('backup');
+        assert.equal(url.pathname, `/v1/projects/${supabaseRef}/database/backups`);
+        assert.equal(token, env.SUPABASE_ACCESS_TOKEN);
+        if (state.supersedeDuringBackup) state.head = newer;
+        if (state.backupApiFailure) throw new Error('api.supabase.com returned HTTP 401.');
+        return state.backups ?? { pitr_enabled: false, backups: [
+          { status: 'COMPLETED', is_physical_backup: true, inserted_at: new Date(Date.now() - 3 * 3_600_000).toISOString() },
+        ] };
+      }
       if (url.pathname.endsWith('/git/ref/heads/main')) return { object: { sha: state.head } };
       if (url.pathname.endsWith('/approvals')) return state.approved ? [{ state: 'approved', environments: [{ name: 'production' }] }] : [];
       if (url.pathname.endsWith('/attempts/1/jobs')) {
@@ -200,11 +195,25 @@ test('candidate validation accepts only the caller for each target on protected 
   assert.throws(() => resolveCandidate('dev', sha, { ...env, GITHUB_REF_PROTECTED: 'false' }), /protected main/);
 });
 
-test('staging builds an unaliased candidate before backup and migration, then promotes and checks the app', async (t) => {
+test('staging builds an unaliased candidate before migration, then promotes and checks the app', async (t) => {
   const { run, steps } = fixture(t);
   await run();
-  assert.deepEqual(steps, ['hosting', 'pending', 'target', 'upload', 'target', 'backup', 'pending', 'migrate', 'pending', 'bundle',
+  assert.deepEqual(steps, ['hosting', 'pending', 'target', 'upload', 'target', 'pending', 'migrate', 'pending', 'bundle',
     'hosting', 'target', 'promote', 'target', 'https', 'smoke', 'target']);
+});
+
+test('production checks for a recent Supabase backup between the build and the migration', async (t) => {
+  const { run, steps } = fixture(t, 'production');
+  await run();
+  assert.deepEqual(steps, ['hosting', 'pending', 'target', 'upload', 'target', 'backup', 'pending', 'migrate', 'pending',
+    'hosting', 'target', 'promote', 'target', 'https', 'target']);
+});
+
+test('staging migrates without a backup check or a Supabase access token', async (t) => {
+  const { env, run, steps } = fixture(t);
+  delete env.SUPABASE_ACCESS_TOKEN;
+  await run();
+  assert.ok(steps.includes('migrate') && steps.includes('promote') && !steps.includes('backup'));
 });
 
 test('staging requires the active approved bundle before promoting the app', async (t) => {
@@ -220,7 +229,7 @@ test('first staging run applies the initial migration and stops before hosting p
   const { env, run, state, steps } = fixture(t);
   delete env.SMOKE_LESSON_ID;
   await assert.rejects(run(), /staging smoke configuration failed: Missing SMOKE_LESSON_ID/);
-  assert.ok(steps.includes('upload') && steps.includes('backup') && steps.includes('migrate'));
+  assert.ok(steps.includes('upload') && steps.includes('migrate'));
   assert.ok(!steps.includes('promote') && !steps.includes('https') && !steps.includes('smoke'));
   assert.equal(state.alias, previous);
 });
@@ -257,7 +266,6 @@ test('wrong database, hosting project, domain, or Supabase app configuration fai
     ({ env }) => { env.DEPLOY_DATABASE_URL = env.DEPLOY_DATABASE_URL.replace(':5432', ':6543'); },
     ({ env }) => { env.DEPLOY_DATABASE_URL = env.DEPLOY_DATABASE_URL.replace('verify-full', 'require'); },
     ({ env }) => { env.DEPLOY_DATABASE_URL += '&hostaddr=10.0.0.1'; },
-    ({ env }) => { env.BACKUP_DATABASE_URL = env.DEPLOY_DATABASE_URL.replace(targets.staging.supabaseRef, targets.production.supabaseRef); },
     ({ state }) => { state.project = targets.production.vercelProjectId; },
     ({ state }) => { state.link = { type: 'github' }; },
     ({ state }) => { state.autoAssign = true; },
@@ -271,17 +279,29 @@ test('wrong database, hosting project, domain, or Supabase app configuration fai
   }
 });
 
-test('capture failure or an unexpected backup receipt blocks migration and hosting promotion', async (t) => {
-  for (const failure of ['dump', 'encrypt', 'upload', 'verify']) {
-    const { run, state, steps } = fixture(t);
-    state.backupFailure = failure;
-    await assert.rejects(run(), new RegExp(`^Error: database backup failed: backup ${failure}`));
-    assert.deepEqual(steps, ['hosting', 'pending', 'target', 'upload', 'target', 'backup']);
+test('production without a recent Supabase backup stops before migration and promotion', async (t) => {
+  const hours = n => new Date(Date.now() - n * 3_600_000).toISOString();
+  for (const [name, change] of [
+    ['api failure', ({ state }) => { state.backupApiFailure = true; }],
+    ['no backups', ({ state }) => { state.backups = { pitr_enabled: false, backups: [] }; }],
+    ['too old', ({ state }) => { state.backups = { pitr_enabled: false, backups: [{ status: 'COMPLETED', inserted_at: hours(30) }] }; }],
+    ['not completed', ({ state }) => { state.backups = { pitr_enabled: false, backups: [{ status: 'FAILED', inserted_at: hours(1) }] }; }],
+    ['future timestamp', ({ state }) => { state.backups = { pitr_enabled: false, backups: [{ status: 'COMPLETED', inserted_at: hours(-2) }] }; }],
+    ['unreadable', ({ state }) => { state.backups = { pitr_enabled: false, backups: [{ status: 'COMPLETED', inserted_at: 'yesterday' }] }; }],
+  ]) {
+    const input = fixture(t, 'production');
+    change(input);
+    await assert.rejects(input.run(), /^Error: database backup check failed: /, name);
+    assert.deepEqual(input.steps, ['hosting', 'pending', 'target', 'upload', 'target', 'backup'], name);
   }
-  const { run, state, steps } = fixture(t);
-  state.backupResult = 's3://wrong-bucket/staging/verified';
-  await assert.rejects(run(), /backup receipt/);
-  assert.deepEqual(steps, ['hosting', 'pending', 'target', 'upload', 'target', 'backup']);
+  const pitr = fixture(t, 'production');
+  pitr.state.backups = { pitr_enabled: true, backups: [] };
+  await pitr.run();
+  assert.ok(pitr.steps.includes('backup') && pitr.steps.includes('migrate') && pitr.steps.includes('promote'));
+  const tokenless = fixture(t, 'production');
+  delete tokenless.env.SUPABASE_ACCESS_TOKEN;
+  await assert.rejects(tokenless.run(), /^Error: configuration failed: Missing SUPABASE_ACCESS_TOKEN/);
+  assert.deepEqual(tokenless.steps, []);
 });
 
 test('a failed or misidentified candidate build stops before any database write', async (t) => {
@@ -452,12 +472,12 @@ test('failure output is redacted, bounded and cannot issue workflow commands', a
     `postgresql://postgres.abc:${encodeURIComponent('p@ss word/123')}@db.example:5432/postgres`,
     'Authorization: Bearer abc.def.ghi',
     'vercel deploy --token vercel-secret-token',
-    'key AKIAABCDEFGHIJKLMNOP and eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig',
+    'key sbp_0123456789abcdef0123 and eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig',
     '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----',
   ].join('\n');
   const summary = safeSummary(text, secrets);
   const joined = summary.join('\n');
-  for (const leaked of ['vercel-secret-token', 'p@ss', encodeURIComponent('p@ss word/123'), 'abc.def.ghi', 'AKIAABCDEFGHIJKLMNOP', 'eyJhbGci', 'MIIB', '\x1b']) {
+  for (const leaked of ['vercel-secret-token', 'p@ss', encodeURIComponent('p@ss word/123'), 'abc.def.ghi', 'sbp_0123456789abcdef0123', 'eyJhbGci', 'MIIB', '\x1b']) {
     assert.ok(!joined.includes(leaked), leaked);
   }
   assert.ok(summary.every(line => line.startsWith('  | ')));
@@ -480,7 +500,7 @@ test('failure output is redacted, bounded and cannot issue workflow commands', a
   const original = deps.command;
   deps.command = (name, args, options) => {
     if (name === 'supabase') {
-      throw Object.assign(new Error(`push to ${env.DEPLOY_DATABASE_URL} failed`), { summary: [`  | ${env.AWS_SECRET_ACCESS_KEY} secret`] });
+      throw Object.assign(new Error(`push to ${env.DEPLOY_DATABASE_URL} failed`), { summary: [`  | ${env.SUPABASE_ACCESS_TOKEN} secret`] });
     }
     return original(name, args, options);
   };
@@ -488,7 +508,7 @@ test('failure output is redacted, bounded and cannot issue workflow commands', a
     const output = `${error.message}\n${error.summary.join('\n')}`;
     assert.match(error.message, /^database migration failed: push to \[redacted\] failed$/);
     assert.ok(!output.includes('secret') || output.includes('[redacted] secret'));
-    assert.ok(!output.includes(env.AWS_SECRET_ACCESS_KEY) && !output.includes(env.DEPLOY_DATABASE_URL));
+    assert.ok(!output.includes(env.SUPABASE_ACCESS_TOKEN) && !output.includes(env.DEPLOY_DATABASE_URL));
     return true;
   });
 });
@@ -589,13 +609,12 @@ test('workflow templates enforce target validation, exact SHA promotion and stag
   }
   const releaseStep = deploy.steps.find(step => step.run === 'node scripts/deploy-shared.mjs deploy');
   for (const key of ['DEPLOY_ENV', 'DEPLOY_COMMIT', 'DEPLOY_TARGETS_JSON', 'GH_TOKEN', 'DEPLOY_DATABASE_URL',
-    'DEPLOY_DATABASE_CA_PEM', 'VERCEL_TOKEN', 'BACKUP_S3_BUCKET', 'BACKUP_S3_BUCKET_OWNER',
-    'BACKUP_AGE_RECIPIENT', 'AWS_REGION', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY',
-    'AWS_SESSION_TOKEN', 'SMOKE_EMAIL', 'SMOKE_PASSWORD', 'SMOKE_COURSE_CODE', 'SMOKE_LESSON_ID',
+    'DEPLOY_DATABASE_CA_PEM', 'VERCEL_TOKEN', 'SUPABASE_ACCESS_TOKEN', 'SMOKE_EMAIL', 'SMOKE_PASSWORD', 'SMOKE_COURSE_CODE', 'SMOKE_LESSON_ID',
     'SMOKE_MEDIA_LESSON_ID', 'SMOKE_CORRECT_OPTION', 'SMOKE_MEDIA_PATH', 'SMOKE_BUNDLE_DESTINATION_ID',
     'SMOKE_BUNDLE_VERSION', 'SMOKE_BUNDLE_SHA256']) {
     assert.ok(releaseStep.env[key], `Missing release step environment value ${key}`);
   }
+  assert.doesNotMatch(JSON.stringify(reusable), /AWS_|BACKUP_|\baws\b|\bage\b/);
   for (const file of ['shared-dev.yml', 'shared-release.yml']) assert.equal(existsSync(new URL(file, workflowDir)), false);
   const dev = read('shared-dev.yml.disabled');
   assert.deepEqual(Object.keys(dev.on), ['workflow_dispatch']);

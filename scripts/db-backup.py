@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Capture and verify release backups, decrypt them for operators, and restore into a temporary Postgres cluster."""
+"""Capture and verify encrypted database backups in a private directory, decrypt them for operators, and
+restore them into a temporary Postgres cluster."""
 
 import argparse
-import base64
 from contextlib import contextmanager
 from datetime import datetime
 import hashlib
@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -25,9 +26,9 @@ PROJECT_REF = re.compile(r"[a-z0-9]{20}")
 ENVIRONMENT = re.compile(r"[a-z][a-z0-9-]{0,31}")
 SHA256 = re.compile(r"[a-f0-9]{64}")
 AGE_RECIPIENT = re.compile(r"age1[023456789acdefghjklmnpqrstuvwxyz]{58}")
-BACKUP_ID = re.compile(
-    r"s3://([a-z0-9][a-z0-9-]{1,61}[a-z0-9])/database-backups/([a-z0-9-]+)/([a-z0-9]+)/"
-    r"(\d{8}T\d{12}Z-[a-f0-9]{32})-([a-f0-9]{64})\.age"
+# <environment>.<project ref>.<capture id>.<ciphertext sha256>.age: the name is the backup's identity.
+BACKUP_FILE = re.compile(
+    r"([a-z][a-z0-9-]{0,31})\.([a-z0-9]{20})\.(\d{8}T\d{12}Z-[a-f0-9]{32})\.([a-f0-9]{64})\.age"
 )
 ARCHIVES = ("application.dump", "managed.dump")
 METADATA = "manifest.json"
@@ -84,7 +85,7 @@ def file_digest(path):
 
 class Database:
     def __init__(self, settings):
-        self.env = {key: value for key, value in process_env().items() if not key.startswith("AWS_")}
+        self.env = process_env()
         self.env.update(PGCLIENTENCODING="UTF8", PGCONNECT_TIMEOUT="10", **settings)
 
     @classmethod
@@ -235,59 +236,43 @@ def capture_snapshot(database, directory):
         return details
 
 
-def parse_backup_id(backup_id, environment, project_ref, bucket=None):
-    match = BACKUP_ID.fullmatch(backup_id)
-    if not match or (match[2], match[3]) != (environment, project_ref) or bucket not in (None, match[1]):
-        raise BackupError("Backup ID is outside the configured environment and project prefix or has an invalid format.")
-    return match[4], match[5]
+def parse_backup_file(path, environment, project_ref):
+    match = BACKUP_FILE.fullmatch(path.name)
+    if not match or (match[1], match[2]) != (environment, project_ref):
+        raise BackupError("Backup file name is outside the configured environment and project or has an invalid format.")
+    return match[3], match[4]
 
 
 def require_ciphertext_digest(path, digest):
     if file_digest(path) != digest:
-        raise BackupError("Downloaded backup checksum differs from the backup ID.")
+        raise BackupError("Backup file checksum differs from the digest in its name.")
 
 
-class BackupStore:
-    def __init__(self, environment, project_ref):
-        self.environment, self.project_ref = environment, project_ref
-        self.bucket = required_env("BACKUP_S3_BUCKET")
-        self.owner = required_env("BACKUP_S3_BUCKET_OWNER")
-        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]", self.bucket) or not re.fullmatch(r"[0-9]{12}", self.owner):
-            raise BackupError("Invalid S3 bucket name or expected bucket owner.")
-        self.key_prefix = f"database-backups/{environment}/{project_ref}/"
-        self.id_prefix = f"s3://{self.bucket}/{self.key_prefix}"
-        self.env = dict(process_env(), AWS_IGNORE_CONFIGURED_ENDPOINT_URLS="true", AWS_PAGER="", AWS_CLI_AUTO_PROMPT="off")
+def require_private_directory(path):
+    """The backup directory must already exist, belong to this user and be closed to group and others."""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        info = None
+    if info is None or not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise BackupError("Pass an existing --backup-dir that you own with mode 0700.")
 
-    def aws(self, action, *args):
-        return run([
-            "aws", "--no-cli-pager", "--output", "json", "s3api", action,
-            "--bucket", self.bucket, "--expected-bucket-owner", self.owner, *args,
-        ], f"S3 {action}", env=self.env, capture=True)
 
-    def require_private_bucket(self):
-        config = json.loads(self.aws("get-public-access-block")).get("PublicAccessBlockConfiguration", {})
-        if not all(config.get(flag) is True for flag in (
-            "BlockPublicAcls", "IgnorePublicAcls", "BlockPublicPolicy", "RestrictPublicBuckets",
-        )):
-            raise BackupError("Enable all four S3 Block Public Access controls on the backup bucket.")
-
-    def upload(self, capture_id, path):
-        if path.stat().st_size > 5_000_000_000:
-            raise BackupError("Encrypted backup exceeds the 5 GB single-object upload limit.")
-        digest = file_digest(path)
-        object_name = f"{capture_id}-{digest}.age"
-        self.aws(
-            "put-object", "--key", self.key_prefix + object_name, "--body", str(path),
-            "--if-none-match", "*", "--checksum-sha256", base64.b64encode(bytes.fromhex(digest)).decode("ascii"),
-            "--server-side-encryption", "AES256", "--content-type", "application/octet-stream",
-        )
-        return self.id_prefix + object_name
-
-    def download_verified(self, backup_id, path):
-        capture_id, digest = parse_backup_id(backup_id, self.environment, self.project_ref, self.bucket)
-        self.aws("get-object", "--key", backup_id[len(f"s3://{self.bucket}/"):], str(path))
-        require_ciphertext_digest(path, digest)
-        return capture_id
+def store_backup(encrypted, backup_dir, name):
+    """Copy the ciphertext into the backup directory under its final name, never replacing a file."""
+    final = backup_dir / name
+    partial = backup_dir / f".{name}.partial"
+    try:
+        with encrypted.open("rb") as source, partial.open("xb") as target:
+            shutil.copyfileobj(source, target)
+            target.flush()
+            os.fsync(target.fileno())
+        os.link(partial, final)
+    except FileExistsError:
+        raise BackupError("A backup file with this name already exists. Nothing was replaced.") from None
+    finally:
+        partial.unlink(missing_ok=True)
+    return final
 
 
 def keygen_command(output):
@@ -381,12 +366,11 @@ def verify_archives(directory, manifest):
     return tocs[ARCHIVES[0]], custom_entries
 
 
-def capture(args, database, store, directory):
+def capture(args, database, directory):
     recipient = required_env("BACKUP_AGE_RECIPIENT")
     if not AGE_RECIPIENT.fullmatch(recipient):
         raise BackupError("BACKUP_AGE_RECIPIENT must be a public X25519 age recipient. "
                           "On age 1.4 or newer, create the key pair with age-keygen -pq=false.")
-    store.require_private_bucket()
     readback_identity, readback_recipient = one_time_identity(directory)
     if readback_recipient == recipient:
         raise BackupError("The one-time readback recipient must differ from the recovery recipient.")
@@ -410,37 +394,33 @@ def capture(args, database, store, directory):
     ], "Encrypt backup")
     for name in (METADATA, *ARCHIVES, bundle.name):
         (directory / name).unlink()
-    backup_id = store.upload(capture_id, encrypted)
+    digest = file_digest(encrypted)
+    stored = store_backup(encrypted, args.backup_dir,
+                          f"{args.environment}.{args.project_ref}.{capture_id}.{digest}.age")
 
-    # Prove the stored bytes, not the local copy: download, hash, decrypt and read every archive.
-    downloaded = directory / "downloaded.age"
-    store.download_verified(backup_id, downloaded)
-    if x25519_stanzas(downloaded) != 2:
-        raise BackupError("Stored backup must be encrypted to exactly the recovery and one-time readback recipients.")
-    readback = directory / "readback"
-    readback.mkdir(mode=0o700)
-    if unpack(downloaded, readback_identity, readback, capture_id, args)[0] != manifest:
-        raise BackupError("Stored backup manifest differs from the captured manifest.")
+    # Prove the stored bytes, not the scratch copy: hash, decrypt and read every archive. A file that fails
+    # any check is removed, so a failed capture leaves no backup file and prints no receipt.
+    try:
+        require_ciphertext_digest(stored, digest)
+        if x25519_stanzas(stored) != 2:
+            raise BackupError("Stored backup must be encrypted to exactly the recovery and one-time readback recipients.")
+        readback = directory / "readback"
+        readback.mkdir(mode=0o700)
+        if unpack(stored, readback_identity, readback, capture_id, args)[0] != manifest:
+            raise BackupError("Stored backup manifest differs from the captured manifest.")
+    except BaseException:
+        stored.unlink(missing_ok=True)
+        raise
     readback_identity.unlink()
     shutil.rmtree(readback)
-    return backup_id
-
-
-def fetch(args, directory):
-    """Return a hash-verified ciphertext and capture ID from S3 or from an operator-supplied copy."""
-    if args.encrypted_file:
-        capture_id, digest = parse_backup_id(args.backup_id, args.environment, args.project_ref)
-        require_ciphertext_digest(args.encrypted_file, digest)
-        return args.encrypted_file, capture_id
-    store = BackupStore(args.environment, args.project_ref)
-    store.require_private_bucket()
-    encrypted = directory / "downloaded.age"
-    return encrypted, store.download_verified(args.backup_id, encrypted)
+    return str(stored.resolve())
 
 
 def extract_backup(args, directory):
-    encrypted, capture_id = fetch(args, directory)
-    return unpack(encrypted, args.identity_file, directory, capture_id, args)
+    """Hash-check the backup file against its name, then decrypt and verify it."""
+    capture_id, digest = parse_backup_file(args.backup_file, args.environment, args.project_ref)
+    require_ciphertext_digest(args.backup_file, digest)
+    return unpack(args.backup_file, args.identity_file, directory, capture_id, args)
 
 
 def prepare_restore(directory, indexes, output):
@@ -547,12 +527,12 @@ def parse_args(argv):
         subcommand.add_argument("--project-ref", required=True)
         if command == "capture":
             subcommand.add_argument("--commit", required=True)
+            subcommand.add_argument("--backup-dir", required=True, type=Path)
         else:
-            subcommand.add_argument("--backup-id", required=True)
+            # Any copy of the file works, as long as it keeps its name: the name carries the checksum.
+            subcommand.add_argument("--backup-file", required=True, type=Path)
         if command in ("rehearse", "decrypt"):
             subcommand.add_argument("--identity-file", required=True, type=Path)
-            # An operator-held copy of the object, checked against the SHA-256 in the backup ID.
-            subcommand.add_argument("--encrypted-file", type=Path)
         if command == "rehearse":
             for name in ("bootstrap-sql", "checks-sql"):
                 subcommand.add_argument(f"--{name}", required=True, type=Path)
@@ -573,28 +553,30 @@ def main(argv=None):
             with tempfile.TemporaryDirectory(prefix="scs-backup-", dir="/tmp") as work:
                 directory = Path(work)
                 if args.command == "capture":
-                    store = BackupStore(args.environment, args.project_ref)
+                    require_private_directory(args.backup_dir)
                     head = run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], "Read checkout commit", capture=True).strip()
                     if args.commit != head or not re.fullmatch(r"[a-f0-9]{40}", args.commit):
                         raise BackupError("Pass the full commit SHA of the checked-out release.")
                     database = Database.supabase(required_env("BACKUP_DATABASE_URL"), args.project_ref)
-                    result = capture(args, database, store, directory)
+                    result = capture(args, database, directory)
                 elif args.command == "verify":
-                    store = BackupStore(args.environment, args.project_ref)
-                    store.require_private_bucket()
-                    store.download_verified(args.backup_id, directory / "downloaded.age")
-                    result = args.backup_id
+                    _, digest = parse_backup_file(args.backup_file, args.environment, args.project_ref)
+                    require_ciphertext_digest(args.backup_file, digest)
+                    if x25519_stanzas(args.backup_file) != 2:
+                        raise BackupError("Backup file must be encrypted to exactly two X25519 recipients.")
+                    result = str(args.backup_file.resolve())
                 elif args.command == "decrypt":
                     manifest = decrypt(args, directory)
                     result = json.dumps({
-                        "backup_id": args.backup_id, "commit": manifest["commit"],
+                        "backup_file": str(args.backup_file.resolve()), "commit": manifest["commit"],
                         "captured_at": manifest["captured_at"], "output_dir": str(args.output_dir),
                         "restore_files": list(RESTORE_FILES),
                     })
                 else:
                     manifest, indexes = extract_backup(args, directory)
                     restored = rehearsal(directory, manifest, indexes, args.bootstrap_sql, args.checks_sql)
-                    result = json.dumps({"backup_id": args.backup_id, "commit": manifest["commit"], **restored})
+                    result = json.dumps({"backup_file": str(args.backup_file.resolve()), "commit": manifest["commit"],
+                                         **restored})
         finally:
             os.umask(old_umask)
         print(result)

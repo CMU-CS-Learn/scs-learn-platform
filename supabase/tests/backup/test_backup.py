@@ -1,9 +1,7 @@
-"""Local end-to-end rehearsal using real PostgreSQL, age, and AWS CLI binaries."""
+"""Local end-to-end rehearsal using real PostgreSQL and age binaries, with a private local backup directory."""
 
-import base64
 from contextlib import redirect_stderr, redirect_stdout
 import hashlib
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
 import os
@@ -13,7 +11,6 @@ import runpy
 import stat
 import subprocess
 import tempfile
-from threading import Thread
 import unittest
 from unittest.mock import patch
 from urllib.parse import quote, urlsplit
@@ -23,7 +20,6 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 BACKUP = runpy.run_path(str(ROOT / "scripts/db-backup.py"))
 Database = BACKUP["Database"]
-BackupStore = BACKUP["BackupStore"]
 BackupError = BACKUP["BackupError"]
 main = BACKUP["main"]
 real_run = BACKUP["run"]
@@ -31,8 +27,6 @@ disposable_database = BACKUP["disposable_database"]
 keygen_command = BACKUP["keygen_command"]
 PROJECT = "abcdefghijklmnopqrst"
 OTHER_PROJECT = "zyxwvutsrqponmlkjihg"
-BUCKET = "scs-backup-fixture"
-OWNER = "123456789012"
 RESTORE_FILES = BACKUP["RESTORE_FILES"]
 VERIFIED_FILES = ("manifest.json", "application.dump", "managed.dump")
 
@@ -47,50 +41,6 @@ def doc_block(name):
 def stanza_count(data):
     header = data.split(b"\n---", 1)[0]
     return sum(line.startswith(b"-> X25519 ") for line in header.splitlines())
-
-
-class S3Fixture(BaseHTTPRequestHandler):
-    def log_message(self, *_args):
-        pass
-
-    def reply(self, status, body=b""):
-        self.send_response(status)
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def do_GET(self):
-        self.server.requests.append(("GET", self.path))
-        if self.headers.get("x-amz-expected-bucket-owner") != OWNER:
-            self.reply(403)
-        elif urlsplit(self.path).query == "publicAccessBlock":
-            restriction = b"false" if self.server.failure == "public" else b"true"
-            flags = (b"BlockPublicAcls", b"IgnorePublicAcls", b"BlockPublicPolicy", b"RestrictPublicBuckets")
-            xml = b"".join(b"<" + flag + b">" + restriction + b"</" + flag + b">" for flag in flags)
-            self.reply(200, b"<PublicAccessBlockConfiguration>" + xml + b"</PublicAccessBlockConfiguration>")
-        elif self.server.failure == "get" or self.path not in self.server.objects:
-            self.reply(404)
-        else:
-            data = self.server.objects[self.path]
-            self.reply(200, b"corrupt" if self.server.failure == "corrupt" else data)
-
-    def do_PUT(self):
-        self.server.requests.append(("PUT", self.path))
-        if (
-            self.server.failure == "put" or self.headers.get("x-amz-expected-bucket-owner") != OWNER
-            or self.headers.get("x-amz-server-side-encryption") != "AES256"
-        ):
-            self.reply(403)
-            return
-        if self.path in self.server.objects or self.headers.get("If-None-Match") != "*":
-            self.reply(412)
-            return
-        data = self.rfile.read(int(self.headers["Content-Length"]))
-        if self.headers.get("x-amz-checksum-sha256") != base64.b64encode(hashlib.sha256(data).digest()).decode("ascii"):
-            self.reply(400)
-            return
-        self.server.objects[self.path] = data
-        self.reply(200)
 
 
 class BackupIntegrationTest(unittest.TestCase):
@@ -108,45 +58,26 @@ class BackupIntegrationTest(unittest.TestCase):
             ["age-keygen", "-y", str(cls.other_identity)], text=True).strip()
         cls.commit = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
 
-        # Clear inherited AWS and PostgreSQL credentials. The test can reach only the loopback S3 fixture.
+        # Clear inherited PostgreSQL credentials. The source is a socket-only local cluster.
         env = patch.dict(os.environ, {
-            "PATH": os.environ["PATH"], "HOME": fixture.name, "LC_ALL": "C",
-            "AWS_ACCESS_KEY_ID": "fixture-key", "AWS_SECRET_ACCESS_KEY": "fixture-secret",
-            "AWS_DEFAULT_REGION": "us-east-1", "AWS_EC2_METADATA_DISABLED": "true", "AWS_MAX_ATTEMPTS": "1",
-            "BACKUP_S3_BUCKET": BUCKET, "BACKUP_S3_BUCKET_OWNER": OWNER, "BACKUP_AGE_RECIPIENT": recipient,
+            "PATH": os.environ["PATH"], "HOME": fixture.name, "LC_ALL": "C", "BACKUP_AGE_RECIPIENT": recipient,
             "BACKUP_DATABASE_URL": f"postgresql://postgres:fixture@db.{PROJECT}.supabase.co:5432/postgres",
         }, clear=True)
         env.start()
         cls.addClassCleanup(env.stop)
-
-        server = ThreadingHTTPServer(("127.0.0.1", 0), S3Fixture)
-        server.objects, server.requests, server.failure = {}, [], None
-        thread = Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        cls.addClassCleanup(server.server_close)
-        cls.addClassCleanup(thread.join)
-        cls.addClassCleanup(server.shutdown)
-        cls.server = server
-        cls.endpoint = f"http://127.0.0.1:{server.server_port}"
-
-        class LocalStore(BackupStore):
-            def __init__(self, environment, project_ref):
-                super().__init__(environment, project_ref)
-                self.env.update(AWS_IGNORE_CONFIGURED_ENDPOINT_URLS="false",
-                                AWS_ENDPOINT_URL_S3=f"http://127.0.0.1:{server.server_port}")
-
-        local_store = patch.dict(main.__globals__, {"BackupStore": LocalStore})
-        local_store.start()
-        cls.addClassCleanup(local_store.stop)
         source = disposable_database(directory)
         cls.source = source.__enter__()
         cls.addClassCleanup(source.__exit__, None, None, None)
         cls.source.psql(["-f", str(HERE / "platform.sql"), "-f", str(HERE / "source.sql")], "Load source fixtures")
 
     def setUp(self):
-        self.server.requests.clear()
-        self.server.objects.clear()
-        self.server.failure = None
+        backups = tempfile.TemporaryDirectory(prefix="scs-backup-store-", dir="/tmp")
+        self.addCleanup(backups.cleanup)
+        self.backup_dir = Path(backups.name)
+        self.backup_dir.chmod(0o700)
+
+    def stored(self):
+        return sorted(self.backup_dir.iterdir())
 
     def cli(self, command, *arguments, project=PROJECT):
         stdout, stderr = io.StringIO(), io.StringIO()
@@ -154,9 +85,9 @@ class BackupIntegrationTest(unittest.TestCase):
             result = main([command, "--environment", "preview", "--project-ref", project, *arguments])
         return result, stdout.getvalue(), stderr.getvalue()
 
-    def capture(self):
-        with patch.object(Database, "supabase", return_value=self.source):
-            return self.cli("capture", "--commit", self.commit)
+    def capture(self, source=None, backup_dir=None):
+        with patch.object(Database, "supabase", return_value=source or self.source):
+            return self.cli("capture", "--commit", self.commit, "--backup-dir", str(backup_dir or self.backup_dir))
 
     def test_capture_verify_and_rehearse_with_concurrent_writes(self):
         real_dump = self.source.dump
@@ -186,29 +117,31 @@ class BackupIntegrationTest(unittest.TestCase):
                 patch.dict(main.__globals__, {"run": record_run}):
             status, stdout, stderr = self.capture()
         self.assertEqual((status, stderr), (0, ""), stderr)
-        (backup_id,) = stdout.splitlines()
+        (backup_file,) = stdout.splitlines()
         self.assertTrue(wrote_later)
-        self.assertEqual(len(self.server.objects), 1)
-        self.assertEqual([method for method, _ in self.server.requests], ["GET", "PUT", "GET"])
+        (stored,) = self.stored()
+        self.assertEqual(str(stored.resolve()), backup_file)
+        self.assertEqual(stat.S_IMODE(stored.stat().st_mode), 0o600)
         (one_time_key,) = one_time_keys
         self.assertTrue(str(one_time_key).startswith("/tmp/scs-backup-"))
         self.assertFalse(one_time_key.parent.parent.exists())
-        data = next(iter(self.server.objects.values()))
+        data = stored.read_bytes()
         self.assertTrue(data.startswith(b"age-encryption.org/v1\n"))
         self.assertEqual(stanza_count(data), 2)
-        self.assertIn(hashlib.sha256(data).hexdigest(), backup_id)
+        self.assertRegex(stored.name, rf"^preview\.{PROJECT}\.\d{{8}}T\d{{12}}Z-[a-f0-9]{{32}}\."
+                                      + hashlib.sha256(data).hexdigest() + r"\.age$")
         self.assertNotIn(b"synthetic@example.test", data)
-        self.assertEqual(self.cli("verify", "--backup-id", backup_id), (0, stdout, ""))
-        self.assertEqual(self.cli("verify", "--backup-id", backup_id, project=OTHER_PROJECT)[0], 1)
+        self.assertEqual(self.cli("verify", "--backup-file", backup_file), (0, stdout, ""))
+        self.assertEqual(self.cli("verify", "--backup-file", backup_file, project=OTHER_PROJECT)[0], 1)
         restored_status, restored_output, restored_error = self.cli(
-            "rehearse", "--backup-id", backup_id, "--identity-file", str(self.identity),
+            "rehearse", "--backup-file", backup_file, "--identity-file", str(self.identity),
             "--bootstrap-sql", str(HERE / "platform.sql"), "--checks-sql", str(HERE / "checks.sql"),
         )
         self.assertEqual((restored_status, restored_error), (0, ""), restored_error)
         restored = json.loads(restored_output)
         self.assertRegex(restored.pop("migration_history_sha256"), r"^[a-f0-9]{64}$")
         self.assertEqual(restored, {
-            "backup_id": backup_id, "commit": self.commit, "migration_history_present": True,
+            "backup_file": backup_file, "commit": self.commit, "migration_history_present": True,
             "migration_versions": ["20260731000000"],
             "row_counts": {"auth.users": 1, "auth.identities": 1, "storage.buckets": 1,
                            "storage.objects": 1, "public.courses": 1},
@@ -228,11 +161,10 @@ class BackupIntegrationTest(unittest.TestCase):
             """, encoding="utf-8")
             with disposable_database(directory) as empty_source:
                 empty_source.psql(["-f", str(HERE / "platform.sql")], "Load managed schema only")
-                with patch.object(Database, "supabase", return_value=empty_source):
-                    status, stdout, stderr = self.cli("capture", "--commit", self.commit)
+                status, stdout, stderr = self.capture(source=empty_source)
                 self.assertEqual((status, stderr), (0, ""), stderr)
             status, stdout, stderr = self.cli(
-                "rehearse", "--backup-id", stdout.strip(), "--identity-file", str(self.identity),
+                "rehearse", "--backup-file", stdout.strip(), "--identity-file", str(self.identity),
                 "--bootstrap-sql", str(HERE / "platform.sql"), "--checks-sql", str(assertions),
             )
             self.assertEqual((status, stderr), (0, ""), stderr)
@@ -240,17 +172,20 @@ class BackupIntegrationTest(unittest.TestCase):
             self.assertEqual((restored["migration_history_present"], restored["migration_versions"],
                               restored["migration_history_sha256"]), (False, [], None))
 
-    def test_capture_upload_or_verification_failure_never_allows_migration(self):
-        for failure, message, wants_upload in (
-            ("capture", "Capture managed.dump failed", False),
-            ("put", "S3 put-object failed", True),
-            ("get", "S3 get-object failed", True),
-            ("corrupt", "Downloaded backup checksum differs", True),
-            ("public", "Enable all four S3 Block Public Access", False),
+    def test_capture_or_verification_failure_never_allows_migration(self):
+        real_store = main.__globals__["store_backup"]
+
+        def store_then_corrupt(*args):
+            stored = real_store(*args)
+            data = stored.read_bytes()
+            stored.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+            return stored
+
+        for failure, message in (
+            ("capture", "Capture managed.dump failed"),
+            ("corrupt", "Backup file checksum differs"),
         ):
             with self.subTest(failure=failure):
-                self.server.failure = failure
-                self.server.requests.clear()
                 real_dump = self.source.dump
 
                 def dump_or_fail(snapshot, schemas, path, *args):
@@ -258,17 +193,50 @@ class BackupIntegrationTest(unittest.TestCase):
                         snapshot = "invalid-exported-snapshot"
                     real_dump(snapshot, schemas, path, *args)
 
-                with patch.object(self.source, "dump", side_effect=dump_or_fail):
+                stores = {"store_backup": store_then_corrupt} if failure == "corrupt" else {}
+                with patch.object(self.source, "dump", side_effect=dump_or_fail), \
+                        patch.dict(main.__globals__, stores):
                     result, stdout, stderr = self.capture()
-                migration = []
-                if result == 0 and stdout.strip():
-                    migration.append("called")
+                migration = ["called"] if result == 0 and stdout.strip() else []
                 self.assertEqual((result, stdout, migration), (1, "", []))
                 self.assertIn(message, stderr)
-                self.assertEqual(any(method == "PUT" for method, _ in self.server.requests), wants_upload)
+                self.assertEqual(self.stored(), [])
+
+    def test_backup_dir_must_be_private_and_existing(self):
+        dumps = []
+        missing = self.backup_dir / "missing"
+        link = self.backup_dir.parent / f"{self.backup_dir.name}-link"
+        link.symlink_to(self.backup_dir)
+        self.addCleanup(link.unlink)
+        for name, backup_dir, mode in (
+            ("group readable", self.backup_dir, 0o750),
+            ("missing", missing, 0o700),
+            ("symlink", link, 0o700),
+        ):
+            with self.subTest(case=name):
+                self.backup_dir.chmod(mode)
+                with patch.object(self.source, "dump", side_effect=lambda *args: dumps.append(args)):
+                    result, stdout, stderr = self.capture(backup_dir=backup_dir)
+                self.assertEqual((result, stdout, dumps), (1, "", []))
+                self.assertIn("existing --backup-dir that you own with mode 0700", stderr)
+        self.backup_dir.chmod(0o700)
+        self.assertEqual(self.stored(), [])
+
+    def test_existing_backup_file_is_never_replaced(self):
+        store_backup = main.__globals__["store_backup"]
+        name = f"preview.{PROJECT}.20260101T000000000000Z-{'0' * 32}.{'a' * 64}.age"
+        existing = self.backup_dir / name
+        existing.write_bytes(b"earlier backup")
+        with tempfile.TemporaryDirectory(prefix="scs-backup-new-", dir="/tmp") as temporary:
+            candidate = Path(temporary) / "logical-backup.age"
+            candidate.write_bytes(b"new backup")
+            with self.assertRaisesRegex(BackupError, "already exists. Nothing was replaced"):
+                store_backup(candidate, self.backup_dir, name)
+        self.assertEqual(existing.read_bytes(), b"earlier backup")
+        self.assertEqual(self.stored(), [existing])
 
     def test_unreadable_stored_backup_never_allows_migration(self):
-        """Archives and ciphertext are proven from the downloaded copy, after upload and before the receipt."""
+        """Archives and ciphertext are proven from the stored file, before the receipt. A failure removes the file."""
 
         def truncate_tail(path):
             data = path.read_bytes()
@@ -287,7 +255,6 @@ class BackupIntegrationTest(unittest.TestCase):
         )
         for name, archive, damage, encryption, message in cases:
             with self.subTest(case=name):
-                self.server.requests.clear()
                 real_dump = self.source.dump
 
                 def damaged_dump(snapshot, schemas, path, *args):
@@ -310,22 +277,22 @@ class BackupIntegrationTest(unittest.TestCase):
                 migration = ["called"] if result == 0 and stdout.strip() else []
                 self.assertEqual((result, stdout, migration), (1, "", []))
                 self.assertIn(message, stderr)
-                self.assertEqual([method for method, _ in self.server.requests], ["GET", "PUT", "GET"])
+                self.assertEqual(self.stored(), [])
 
     def test_operator_decrypt_and_documented_restore_into_bootstrapped_target(self):
         status, stdout, stderr = self.capture()
         self.assertEqual((status, stderr), (0, ""), stderr)
-        backup_id = stdout.strip()
-        ciphertext = next(iter(self.server.objects.values()))
+        backup_file = stdout.strip()
+        ciphertext = Path(backup_file).read_bytes()
         with tempfile.TemporaryDirectory(prefix="scs-backup-op-", dir="/tmp") as temporary:
             directory = Path(temporary)
             output = directory / "restore"
-            decrypt = ("decrypt", "--backup-id", backup_id, "--identity-file", str(self.identity))
+            decrypt = ("decrypt", "--backup-file", backup_file, "--identity-file", str(self.identity))
             status, stdout, stderr = self.cli(*decrypt, "--output-dir", str(output))
             self.assertEqual((status, stderr), (0, ""), stderr)
             result = json.loads(stdout)
-            self.assertEqual((result["backup_id"], result["commit"], result["output_dir"], result["restore_files"]),
-                             (backup_id, self.commit, str(output), list(RESTORE_FILES)))
+            self.assertEqual((result["backup_file"], result["commit"], result["output_dir"], result["restore_files"]),
+                             (backup_file, self.commit, str(output), list(RESTORE_FILES)))
             self.assertEqual(sorted(path.name for path in output.iterdir()), sorted((*VERIFIED_FILES, *RESTORE_FILES)))
             self.assertEqual(stat.S_IMODE(output.stat().st_mode), 0o700)
             self.assertTrue(all(stat.S_IMODE(path.stat().st_mode) == 0o600 for path in output.iterdir()))
@@ -334,21 +301,23 @@ class BackupIntegrationTest(unittest.TestCase):
             self.assertEqual(status, 1)
             self.assertIn("new --output-dir", stderr)
 
-            # An operator-held copy needs no S3 access or settings, only the receipt's digest.
-            copy = directory / "copy.age"
+            # A copy kept elsewhere works as long as it keeps its name, which carries the checksum.
+            copies = directory / "copies"
+            copies.mkdir()
+            copy = copies / Path(backup_file).name
             copy.write_bytes(ciphertext)
-            self.server.requests.clear()
-            with patch.dict(os.environ):
-                del os.environ["BACKUP_S3_BUCKET"], os.environ["BACKUP_S3_BUCKET_OWNER"]
-                status, _, stderr = self.cli(*decrypt, "--encrypted-file", str(copy), "--output-dir",
-                                             str(directory / "local"))
-            self.assertEqual((status, stderr, self.server.requests), (0, "", []), stderr)
+            copied = ("decrypt", "--backup-file", str(copy), "--identity-file", str(self.identity))
+            status, _, stderr = self.cli(*copied, "--output-dir", str(directory / "local"))
+            self.assertEqual((status, stderr), (0, ""), stderr)
             for name in VERIFIED_FILES:
                 self.assertEqual((directory / "local" / name).read_bytes(), (output / name).read_bytes())
 
+            renamed = copies / "renamed.age"
+            renamed.write_bytes(ciphertext)
             copy.write_bytes(ciphertext[:-1] + bytes([ciphertext[-1] ^ 1]))
             for arguments, message in (
-                (("--encrypted-file", str(copy)), "checksum differs"),
+                (("--backup-file", str(copy)), "checksum differs"),
+                (("--backup-file", str(renamed)), "invalid format"),
                 (("--identity-file", str(self.other_identity)), "Decrypt backup failed"),
             ):
                 with self.subTest(failure=message):
@@ -357,25 +326,22 @@ class BackupIntegrationTest(unittest.TestCase):
                     self.assertIn(message, stderr)
                     self.assertFalse((directory / "failed").exists())
 
-            self.server.requests.clear()
             for variable in ({"CI": "true"}, {"GITHUB_ACTIONS": "true"}):
                 with patch.dict(os.environ, variable):
                     status, _, stderr = self.cli(*decrypt, "--output-dir", str(directory / "ci"))
                     self.assertEqual(status, 1)
                     self.assertIn("outside CI", stderr)
-            self.assertEqual(self.server.requests, [])
 
             # The documented script-independent procedure reaches the same verified files.
             manual = directory / "manual"
             completed = subprocess.run(
                 ["bash", "-c", doc_block("operator-decrypt")], capture_output=True, text=True,
-                env=dict(os.environ, BACKUP_ID=backup_id, BACKUP_S3_BUCKET_OWNER=OWNER,
-                         RECOVERY_AGE_IDENTITY=str(self.identity), RECOVERY_DIR=str(manual),
-                         AWS_ENDPOINT_URL_S3=self.endpoint),
+                env=dict(os.environ, BACKUP_FILE=backup_file,
+                         RECOVERY_AGE_IDENTITY=str(self.identity), RECOVERY_DIR=str(manual)),
             )
             self.assertEqual(completed.returncode, 0, completed.stderr)
             self.assertTrue(completed.stdout.startswith(self.commit + " "), completed.stdout)
-            self.assertEqual(sorted(path.name for path in manual.iterdir()), sorted(("backup.age", *VERIFIED_FILES)))
+            self.assertEqual(sorted(path.name for path in manual.iterdir()), sorted(VERIFIED_FILES))
             for name in VERIFIED_FILES:
                 self.assertEqual((manual / name).read_bytes(), (output / name).read_bytes())
 
@@ -409,19 +375,19 @@ class BackupIntegrationTest(unittest.TestCase):
                     "-c", "INSERT INTO auth.identities VALUES "
                           "('dddddddd-0000-0000-0000-000000000004', 'eeeeeeee-0000-0000-0000-000000000005', 'email')",
                 ], "Load source with an orphaned identity")
-                with patch.object(Database, "supabase", return_value=source):
-                    status, stdout, stderr = self.cli("capture", "--commit", self.commit)
+                status, stdout, stderr = self.capture(source=source)
                 self.assertEqual((status, stderr), (0, ""), stderr)
             status, _, stderr = self.cli(
-                "rehearse", "--backup-id", stdout.strip(), "--identity-file", str(self.identity),
+                "rehearse", "--backup-file", stdout.strip(), "--identity-file", str(self.identity),
                 "--bootstrap-sql", str(HERE / "platform.sql"), "--checks-sql", str(HERE / "recovery-checks.sql"),
             )
             self.assertEqual(status, 1)
             self.assertIn("Run recovery assertions failed", stderr)
 
-    def test_project_mismatch_rejected_before_storage_and_database(self):
-        result, stdout, stderr = self.cli("capture", "--commit", self.commit, project=OTHER_PROJECT)
-        self.assertEqual((result, stdout, self.server.requests), (1, "", []))
+    def test_project_mismatch_rejected_before_database(self):
+        result, stdout, stderr = self.cli("capture", "--commit", self.commit, "--backup-dir", str(self.backup_dir),
+                                          project=OTHER_PROJECT)
+        self.assertEqual((result, stdout, self.stored()), (1, "", []))
         self.assertIn("expected Supabase project", stderr)
 
 

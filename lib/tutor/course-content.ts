@@ -4,7 +4,18 @@
 
 export type PageText = { page: number; text: string };
 
-const MAX_WORD_CHARS = 30;
+export const MAX_WORD_CHARS = 30;
+
+/**
+ * Whitespace-separated words, with long unbroken strings (DNA sequences, URLs)
+ * cut into MAX_WORD_CHARS pieces. Ingestion and the source highlighter must
+ * split text the same way, so both use this.
+ */
+export function splitWords(text: string): string[] {
+  const out: string[] = [];
+  for (const w of text.split(/\s+/)) for (let i = 0; i < w.length; i += MAX_WORD_CHARS) out.push(w.slice(i, i + MAX_WORD_CHARS));
+  return out;
+}
 
 export type PageChunk = { chunkIndex: number; text: string; pageStart: number; pageEnd: number };
 
@@ -19,9 +30,7 @@ export function chunkPages(
   const words: { w: string; page: number }[] = [];
   // Slides can hold long unbroken strings (DNA sequences, URLs). Cut them into
   // pieces that count as words, so a 250-word chunk stays a sane size.
-  for (const p of pages)
-    for (const w of p.text.split(/\s+/))
-      for (let i = 0; i < w.length; i += MAX_WORD_CHARS) words.push({ w: w.slice(i, i + MAX_WORD_CHARS), page: p.page });
+  for (const p of pages) for (const w of splitWords(p.text)) words.push({ w, page: p.page });
   if (words.length === 0) return [];
 
   const size = Math.max(1, opts.wordsPerChunk);

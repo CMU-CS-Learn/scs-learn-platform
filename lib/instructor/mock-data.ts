@@ -1,5 +1,6 @@
-export type LessonType = "lesson" | "quiz" | "external";
+export type LessonType = "lesson" | "quiz" | "external" | "programming";
 
+import type { VideoCheckpoint } from "@/lib/lesson/checkpoints";
 import type { QuestionChoices } from "@/lib/quiz/types";
 
 export type QuestionView = {
@@ -24,6 +25,8 @@ export type LessonBlockView = {
   renderedImageUrls: string[] | null;
   pdfUrl: string | null;
   videoUrl: string | null;
+  /** Video blocks only: ungraded questions the video pauses for. */
+  checkpoints: VideoCheckpoint[] | null;
   questionGroupId: string | null;
   questions: QuestionView[] | null;
 };
@@ -69,19 +72,21 @@ export type InstructorCourse = {
   units: Unit[];
 };
 
-export const lessonTypeOptions = ["Content", "Quiz", "External assignment"] as const;
+export const lessonTypeOptions = ["Content", "Quiz", "Programming assignment", "External assignment"] as const;
 
 export type LessonTypeLabel = (typeof lessonTypeOptions)[number];
 
 export function lessonTypeToLabel(type: LessonType): LessonTypeLabel {
   if (type === "quiz") return "Quiz";
   if (type === "external") return "External assignment";
+  if (type === "programming") return "Programming assignment";
   return "Content";
 }
 
 export function lessonLabelToType(label: string): LessonType {
   if (label === "Quiz") return "quiz";
   if (label === "External assignment") return "external";
+  if (label === "Programming assignment") return "programming";
   return "lesson";
 }
 

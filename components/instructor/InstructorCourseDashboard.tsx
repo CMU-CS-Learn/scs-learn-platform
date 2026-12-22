@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BarChart3, ChevronDown, CircleHelp, Eye, ExternalLink, FileText, Pencil, Users } from "lucide-react";
+import { BarChart3, ChevronDown, CircleHelp, Eye, ExternalLink, FileCode2, FileText, Pencil, Users } from "lucide-react";
 import AppHeader from "@/components/app/AppHeader";
 import CourseBanner from "@/components/app/CourseBanner";
 import { btnPrimary, btnSecondary, card } from "@/components/app/ui";
@@ -12,6 +12,7 @@ import type { Announcement, CalendarEvent, InstructorCourse, LessonItem } from "
 function LessonIcon({ type }: { type: LessonItem["type"] }) {
   if (type === "quiz") return <CircleHelp size={14} className="text-gray-500 shrink-0" />;
   if (type === "external") return <ExternalLink size={14} className="text-gray-500 shrink-0" />;
+  if (type === "programming") return <FileCode2 size={14} className="text-gray-500 shrink-0" />;
   return <FileText size={14} className="text-gray-500 shrink-0" />;
 }
 
@@ -41,6 +42,7 @@ export default function InstructorCourseDashboard({
   const publishedCount = lessons.filter((l) => l.isPublished).length;
   const quizCount = lessons.filter((l) => l.type === "quiz").length;
   const externalCount = lessons.filter((l) => l.type === "external").length;
+  const programmingCount = lessons.filter((l) => l.type === "programming").length;
   const learnerCount = activity.learners.length;
 
   return (
@@ -81,7 +83,7 @@ export default function InstructorCourseDashboard({
           <StatTile
             label="PUBLISHED"
             value={`${publishedCount}/${lessons.length}`}
-            hint={`${quizCount} ${quizCount === 1 ? "quiz" : "quizzes"} · ${externalCount} external`}
+            hint={`${quizCount} ${quizCount === 1 ? "quiz" : "quizzes"} · ${programmingCount} programming · ${externalCount} external`}
           />
           <StatTile
             label="AVG COMPLETION"

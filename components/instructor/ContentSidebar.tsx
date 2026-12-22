@@ -15,9 +15,11 @@ import {
   FileText,
   CircleHelp,
   ExternalLink,
+  FileCode2,
 } from "lucide-react";
 import { type Unit, type LessonItem } from "@/lib/instructor/mock-data";
-import GoogleDriveImportModal from "@/components/instructor/GoogleDriveImportModal";
+import CourseImportModal from "@/components/instructor/CourseImportModal";
+import { programmingSummary, unitCheckSummary } from "@/components/instructor/import-summary";
 import { syncCogniterraAssignments } from "@/lib/instructor/data/cogniterra";
 
 // Same icons as the student sidebar, so both views read alike.
@@ -27,6 +29,9 @@ function LessonIcon({ type }: { type: LessonItem["type"] }) {
   }
   if (type === "external") {
     return <ExternalLink size={14} className="text-gray-500 shrink-0" role="img" aria-label="External activity" />;
+  }
+  if (type === "programming") {
+    return <FileCode2 size={14} className="text-gray-500 shrink-0" role="img" aria-label="Programming assignment" />;
   }
   return <FileText size={14} className="text-gray-500 shrink-0" role="img" aria-label="Lesson" />;
 }
@@ -144,7 +149,7 @@ export default function ContentSidebar({
   const [draggingUnitId, setDraggingUnitId] = useState<string | null>(null);
   const [dragOverUnitId, setDragOverUnitId] = useState<string | null>(null);
   const [isAddUnitOpen, setIsAddUnitOpen] = useState(false);
-  const [isDriveImportOpen, setIsDriveImportOpen] = useState(false);
+  const [isImportOpen, setIsImportOpen] = useState(false);
   const [isSyncingCogniterra, setIsSyncingCogniterra] = useState(false);
   const [editingUnitId, setEditingUnitId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
@@ -513,11 +518,11 @@ export default function ContentSidebar({
         </button>
         <button
           type="button"
-          onClick={() => setIsDriveImportOpen(true)}
+          onClick={() => setIsImportOpen(true)}
           className="w-full inline-flex items-center justify-center gap-1.5 text-sm font-semibold px-4 py-2.5 rounded-lg border border-gray-300 bg-white text-gray-800 btn-fill-gray-50 hover:border-gray-400"
         >
           <FolderInput size={15} />
-          Import from Google Drive
+          Import course materials
         </button>
         <button
           type="button"
@@ -535,20 +540,24 @@ export default function ContentSidebar({
         <AddUnitModal onCreate={handleAddUnit} onClose={() => setIsAddUnitOpen(false)} />
       )}
 
-      {isDriveImportOpen && (
-        <GoogleDriveImportModal
+      {isImportOpen && (
+        <CourseImportModal
           courseCode={courseCode}
-          onClose={() => setIsDriveImportOpen(false)}
+          onClose={() => setIsImportOpen(false)}
           onImportComplete={({
             unitIds,
             lessonIds,
             youtubePlaylistWarning,
             skippedAlreadyImportedCount,
             failedUnitTitles,
+            emptyUnitTitles = [],
+            programming,
+            unitChecks = [],
+            transcriptWarnings = [],
           }) => {
             const message = `Imported ${unitIds.length} unit${unitIds.length === 1 ? "" : "s"} and ${lessonIds.length} lesson${
               lessonIds.length === 1 ? "" : "s"
-            } from Google Drive. Review titles and types before publishing.${
+            }. Review titles and types before publishing.${
               skippedAlreadyImportedCount > 0
                 ? `\n\nSkipped ${skippedAlreadyImportedCount} file${skippedAlreadyImportedCount === 1 ? "" : "s"} already imported into this courseware.`
                 : ""
@@ -556,7 +565,11 @@ export default function ContentSidebar({
               failedUnitTitles.length > 0
                 ? `\n\n${failedUnitTitles.length} unit${failedUnitTitles.length === 1 ? "" : "s"} failed to import and were skipped (likely a transient error) — re-run import to retry: ${failedUnitTitles.join(", ")}`
                 : ""
-            }${youtubePlaylistWarning ? `\n\nYouTube playlist: ${youtubePlaylistWarning}` : ""}`;
+            }${
+              emptyUnitTitles.length > 0
+                ? `\n\nNo files matched ${emptyUnitTitles.length === 1 ? "this unit" : "these units"}, so ${emptyUnitTitles.length === 1 ? "it is" : "they are"} empty for now: ${emptyUnitTitles.join(", ")}`
+                : ""
+            }${youtubePlaylistWarning ? `\n\nYouTube playlist: ${youtubePlaylistWarning}` : ""}${transcriptWarnings.length > 0 ? `\n\nTranscripts:\n${transcriptWarnings.map((w) => `- ${w}`).join("\n")}` : ""}${programmingSummary(programming)}${unitCheckSummary(unitChecks)}`;
             window.alert(message);
             window.location.reload();
           }}

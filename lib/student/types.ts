@@ -108,6 +108,10 @@ export type StudentLesson = {
   showReferenceAnswers: boolean;
   /** ISO timestamp when the learner marked this lesson complete; null if not complete. */
   completedAt: string | null;
+  /** Signed-out preview only: content withheld until the visitor signs in. */
+  locked?: boolean;
+  /** Set on locked lessons (whose blocks are withheld) so the outline can still say "Video". */
+  hasVideo?: boolean;
 };
 
 export type StudentUnit = {
@@ -140,5 +144,11 @@ export type StudentCourseSummary = {
   resumeLessonId: string | null;
   resumeLessonCode: string | null;
   resumeLessonTitle: string | null;
+  resumeLessonType: LessonType | null;
+  /** 0-based index into `units` of the resume lesson's unit. */
+  resumeUnitIndex: number | null;
+  units: { code: string; title: string; done: number; total: number }[];
+  /** When each of this learner's completions in the course happened (for the streak). */
+  completionDates: string[];
 };
 

@@ -114,6 +114,19 @@ describe("detectGrader", () => {
     assert.equal((await detectGrader(list({ "app.py": "" }), read({}))).format, "none");
   });
 
+  it("finds course-style test files and tests embedded in starter code", async () => {
+    const bundle = {
+      "hw6_protein.py": "def dnaToRna(dna):\n    pass\n",
+      "hw6_protein_tests.py": "import hw6_protein\ndef testDnaToRna():\n    assert True\n",
+      "hw1.py": "def foo(x):\n    return x\n\ndef testFoo():\n    assert foo(1) == 1\n",
+      "helpers.py": "def contest_winner():\n    pass\n",
+    };
+    const manifest = await detectGrader(list(bundle), read(bundle));
+    assert.equal(manifest.format, "tests");
+    assert.deepEqual([...manifest.testFiles].sort(), ["hw1.py", "hw6_protein_tests.py"]);
+    assert.deepEqual([...manifest.graderFiles].sort(), ["hw1.py", "hw6_protein_tests.py"]);
+  });
+
   it("parses quoted and commented YAML values", () => {
     assert.equal(parseAutolabYaml('general:\n  display_name: "Cache Lab" # shown to students\n').displayName, "Cache Lab");
   });

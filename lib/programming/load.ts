@@ -110,6 +110,18 @@ export async function listProgrammingAssignments(courseId: string): Promise<
 }
 
 /** Signed download of the starter files, for a student who may see the assignment. */
+/** Signed link to the whole stored bundle (starter, tests, grader), for instructors. */
+export async function getGraderArchiveUrl(storagePath: string): Promise<string> {
+  return signedUrl(storagePath);
+}
+
+/** The stored bundle's bytes, for reading single files out of it. */
+export async function downloadGraderArchive(storagePath: string): Promise<Buffer> {
+  const { data, error } = await createServiceClient().storage.from(BUCKET).download(storagePath);
+  if (error || !data) throw new Error(`Couldn't download ${storagePath}: ${error?.message ?? "no data"}`);
+  return Buffer.from(await data.arrayBuffer());
+}
+
 export async function getStarterDownloadUrl(assignmentId: string): Promise<string | null> {
   const { data, error } = await createServiceClient().from("programming_assignments").select("starter_storage_path").eq("id", assignmentId).maybeSingle();
   if (error) throw new Error(error.message);

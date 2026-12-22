@@ -3,11 +3,13 @@
 import { useState } from "react";
 import TopicLessonViewer, { type TopicLessonBlock } from "@/components/lesson/TopicLessonViewer";
 import InstructorQuizEditor from "@/components/instructor/InstructorQuizEditor";
-import LessonTitle from "@/components/lesson/LessonTitle";
+import BlockLessonEditor from "@/components/instructor/BlockLessonEditor";
 import type { LessonBlockView, LessonType, QuestionView } from "@/lib/instructor/mock-data";
 
 export default function BlockLessonViewer({
   courseCode,
+  lessonId,
+  onBlocksChange,
   blocks,
   lessonType,
   lessonTitle,
@@ -17,6 +19,8 @@ export default function BlockLessonViewer({
   onQuestionDeleted,
 }: {
   courseCode: string;
+  lessonId: string;
+  onBlocksChange: (update: (blocks: LessonBlockView[]) => LessonBlockView[]) => void;
   blocks: LessonBlockView[];
   lessonType: LessonType;
   lessonTitle: string;
@@ -30,18 +34,18 @@ export default function BlockLessonViewer({
   const initialQuestions = questionBlocks.flatMap((block) => block.questions ?? []);
   const [questions, setQuestions] = useState(initialQuestions);
 
-  if (blocks.length === 0) {
-    return (
-      <div className="topic-lesson min-h-full flex flex-col">
-        <div className="topic-lesson-header">
-          <LessonTitle title={lessonTitle} onChange={onTitleChange} />
-        </div>
-        <div className="flex-1 flex items-center justify-center text-sm text-gray-500">
-          This lesson has no content yet.
-        </div>
-      </div>
-    );
-  }
+  const editor = (
+    <BlockLessonEditor
+      courseCode={courseCode}
+      lessonId={lessonId}
+      blocks={blocks}
+      lessonTitle={lessonTitle}
+      onTitleChange={onTitleChange}
+      onBlocksChange={onBlocksChange}
+    />
+  );
+
+  if (blocks.length === 0 && lessonType !== "quiz") return editor;
 
   if (lessonType === "external") {
     return <TopicLessonViewer blocks={blocks as TopicLessonBlock[]} lessonTitle={lessonTitle} onTitleChange={onTitleChange} />;
@@ -71,5 +75,5 @@ export default function BlockLessonViewer({
     );
   }
 
-  return <TopicLessonViewer blocks={blocks as TopicLessonBlock[]} lessonTitle={lessonTitle} onTitleChange={onTitleChange} />;
+  return editor;
 }

@@ -14,6 +14,7 @@ import { Subscript } from "@tiptap/extension-subscript"
 import { Superscript } from "@tiptap/extension-superscript"
 import { FindAndReplace } from "@tiptap/extension-find-and-replace"
 import { Selection } from "@tiptap/extensions"
+import { TableKit } from "@tiptap/extension-table"
 
 // --- UI Primitives ---
 import { Button } from "@/components/tiptap-ui-primitive/button"
@@ -257,6 +258,8 @@ export function SimpleEditor({
       Superscript,
       Subscript,
       Selection,
+      // Imported course notes contain tables; without this they'd be flattened on first edit.
+      TableKit,
       FindAndReplace.configure({
         searchDebounceMs: 500,
         injectCSS: false,

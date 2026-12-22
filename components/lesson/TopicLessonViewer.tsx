@@ -43,7 +43,7 @@ function slideBlockHasContent(block: TopicLessonBlock): boolean {
   return block.renderMode === "slide_rendered_images" && (block.renderedImageUrls?.length ?? 0) > 0;
 }
 
-function SlideFileContent({ block }: { block: TopicLessonBlock }) {
+export function SlideFileContent({ block }: { block: TopicLessonBlock }) {
   const hasPdf = block.renderMode === "pdf_embed" && block.pdfUrl;
   const hasCards = block.renderMode === "slide_card_images" && block.bodyHtml;
   const hasImages =
@@ -118,12 +118,14 @@ function youtubeClip(url: string): { videoId: string; startSec: number; endSec: 
   return { videoId: watch[1]!, startSec: seconds("start") ?? 0, endSec: seconds("end") };
 }
 
-function LessonVideoPanel({ block }: { block: TopicLessonBlock }) {
+export function LessonVideoPanel({ block, onWatched }: { block: TopicLessonBlock; onWatched?: () => void }) {
   if (!block.videoUrl) return null;
-  // Checkpoints, or a clip with an end: the player watches playback (the embed's own `end` is unreliable).
+  // YouTube plays in our own player: it keeps a clip inside its part of the
+  // lecture (the embed's own `end` is unreliable), pauses for checkpoints and
+  // reports ~90% watched.
   const clip = youtubeClip(block.videoUrl);
-  if (clip && (block.checkpoints?.length || clip.endSec !== null)) {
-    return <CheckpointVideo {...clip} title={block.title} checkpoints={block.checkpoints ?? []} />;
+  if (clip) {
+    return <CheckpointVideo {...clip} title={block.title} checkpoints={block.checkpoints ?? []} onWatched={onWatched} />;
   }
   const embedUrl = youtubeEmbedUrl(block.videoUrl);
 

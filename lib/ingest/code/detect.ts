@@ -35,7 +35,18 @@ export type GraderManifest = {
 };
 
 const TEST_FILE =
-  /(^|\/)(tests?|spec|__tests__)\/|(^|\/)test_[^/]+\.py$|_test\.(py|go|c|cpp)$|\.(test|spec)\.(js|ts|jsx|tsx)$|(^|\/)Test[^/]*\.java$|(^|\/)(pytest\.ini|conftest\.py|tox\.ini)$/;
+  /(^|\/)(tests?|spec|__tests__)\/|(^|\/)tests?_[^/]+\.py$|(^|\/)tests?\.py$|_tests?\.(py|go|c|cpp|java)$|\.(test|spec)\.(js|ts|jsx|tsx)$|(^|\/)Test[^/]*\.java$|Tests?\.java$|(^|\/)(pytest\.ini|conftest\.py|tox\.ini)$/;
+/**
+ * Test code inside an ordinary-looking file: course starters often ship their
+ * test functions in the same file students edit (15-110's hw1.py has
+ * testFoo() functions next to foo()). Checked only on small source files.
+ */
+const EMBEDDED_TEST: Record<string, RegExp> = {
+  py: /^def test[A-Za-z0-9_]*\s*\(/m,
+  java: /@Test\b/,
+};
+const EMBEDDED_TEST_MAX_BYTES = 512 * 1024;
+const EMBEDDED_TEST_MAX_FILES = 200;
 /** Source files counted as the bundle's languages. */
 const SOURCE_EXTENSIONS = new Set(
   "py c h cc cpp hpp java kt scala js jsx ts tsx go rs rb ml mli hs sml sig lisp scm rkt r jl m swift cs php sh s asm sql v sv vhd lua pl ex exs erl clj dart zig c0 cu ipynb".split(" ")
@@ -43,6 +54,11 @@ const SOURCE_EXTENSIONS = new Set(
 
 function basename(path: string): string {
   return path.split("/").pop() ?? path;
+}
+
+function extension(path: string): string {
+  const name = basename(path);
+  return name.lastIndexOf(".") > 0 ? name.slice(name.lastIndexOf(".") + 1).toLowerCase() : "";
 }
 
 function yamlValue(yaml: string, key: string): string | undefined {
@@ -93,10 +109,18 @@ export async function detectGrader(
   const languages: Record<string, number> = {};
   for (const path of paths) {
     const name = basename(path);
-    const ext = name.lastIndexOf(".") > 0 ? name.slice(name.lastIndexOf(".") + 1).toLowerCase() : "";
+    const ext = extension(name);
     if (SOURCE_EXTENSIONS.has(ext)) languages[ext] = (languages[ext] ?? 0) + 1;
   }
   const testFiles = paths.filter((p) => TEST_FILE.test(p));
+  const candidates = files
+    .filter((f) => !testFiles.includes(f.path) && f.size <= EMBEDDED_TEST_MAX_BYTES && !/(^|\/)(\.|__MACOSX\/)/.test(f.path))
+    .filter((f) => EMBEDDED_TEST[extension(f.path)])
+    .slice(0, EMBEDDED_TEST_MAX_FILES);
+  for (const f of candidates) {
+    const text = await read(f.path);
+    if (text && EMBEDDED_TEST[extension(f.path)]!.test(text)) testFiles.push(f.path);
+  }
   const base = {
     testFiles,
     languages,
@@ -138,7 +162,8 @@ export async function detectGrader(
   const workflows = paths.filter((p) => /(^|\/)\.github\/workflows\/[^/]+\.ya?ml$/.test(p));
   if (testFiles.length > 0) {
     const runners = paths.filter((p) => /(^|\/)(Makefile|pytest\.ini|conftest\.py|package\.json|pom\.xml|build\.gradle|Cargo\.toml|go\.mod)$/.test(p) && p.split("/").length <= 2);
-    return { ...base, format: "tests", graderFiles: [...runners, ...workflows], config: {}, points: null };
+    // With no grader framework, the tests are the grader.
+    return { ...base, format: "tests", graderFiles: [...new Set([...runners, ...workflows, ...testFiles])], config: {}, points: null };
   }
   return { ...base, format: "none", graderFiles: [], config: {}, points: null };
 }

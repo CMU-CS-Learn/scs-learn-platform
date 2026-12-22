@@ -1,11 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { BookOpen, ClipboardCheck, Loader2, Upload } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { BookOpen, ClipboardCheck, FileText, Loader2, Upload } from "lucide-react";
 import AssignmentTabs, { type AssignmentTab } from "@/components/lesson/AssignmentTabs";
 import LessonTitle from "@/components/lesson/LessonTitle";
 import ProgrammingSubmissionCard from "@/components/student/ProgrammingSubmissionCard";
+import NotesBlockEditor from "@/components/instructor/NotesBlockEditor";
+import ProgrammingGradingEditor from "@/components/instructor/ProgrammingGradingEditor";
+import { addLessonBlockForEditor } from "@/lib/instructor/data/lesson-blocks";
 import {
+  createProgrammingAssignmentForEditor,
   getProgrammingAssignmentForEditor,
   getStarterFilesLinkForEditor,
   type InstructorProgrammingView,
@@ -19,18 +23,10 @@ const TABS: AssignmentTab<Tab>[] = [
   { id: "grading", label: "Grading", icon: ClipboardCheck },
 ];
 
-const GRADER_LABELS: Record<string, string> = {
-  autolab: "Autolab grader",
-  gradescope: "Gradescope autograder",
-  github_classroom: "GitHub Classroom tests",
-  tests: "Test files only (no grader)",
-  none: "No grader or tests",
-};
-
 /**
- * Editor pane for a programming assignment: the handout, the submission box
- * exactly as students see it, and (instructors only) what the import stored
- * for grading.
+ * Editor pane for a programming assignment: the handout (editable), the
+ * submission box exactly as students see it, and (instructors only) the stored
+ * files and how grading runs, all editable.
  */
 export default function InstructorProgrammingLessonPane({
   courseCode,
@@ -38,18 +34,27 @@ export default function InstructorProgrammingLessonPane({
   lessonTitle,
   onTitleChange,
   blocks,
+  onBlocksChange,
 }: {
   courseCode: string;
   lessonId: string;
   lessonTitle: string;
   onTitleChange?: (title: string) => void;
   blocks: LessonBlockView[];
+  onBlocksChange: (update: (blocks: LessonBlockView[]) => LessonBlockView[]) => void;
 }) {
-  const handouts = blocks.filter((block) => block.bodyHtml);
-  const tabs: Tab[] = handouts.length > 0 ? ["instructions", "submit", "grading"] : ["submit", "grading"];
-  const [selected, setSelected] = useState<Tab>(tabs[0]!);
-  const active = tabs.includes(selected) ? selected : tabs[0]!;
+  const [active, setActive] = useState<Tab>("instructions");
   const [assignment, setAssignment] = useState<InstructorProgrammingView | null | undefined>(undefined);
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(
+    () =>
+      getProgrammingAssignmentForEditor(courseCode, lessonId)
+        .catch(() => null)
+        .then(setAssignment),
+    [courseCode, lessonId]
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -63,27 +68,25 @@ export default function InstructorProgrammingLessonPane({
     };
   }, [courseCode, lessonId]);
 
+  const create = () => {
+    setCreating(true);
+    setError(null);
+    createProgrammingAssignmentForEditor(courseCode, lessonId)
+      .then(load)
+      .then(() => setActive("grading"))
+      .catch((e) => setError(e instanceof Error ? e.message : "Couldn't set up the assignment."))
+      .finally(() => setCreating(false));
+  };
+
   return (
     <div className="h-full min-h-0 flex flex-col">
       <div className="assignment-header shrink-0">
         <LessonTitle title={lessonTitle} onChange={onTitleChange} />
-        <AssignmentTabs
-          idPrefix="programming-editor"
-          label="Assignment sections"
-          tabs={TABS.filter((tab) => tabs.includes(tab.id))}
-          active={active}
-          onSelect={setSelected}
-        />
+        <AssignmentTabs idPrefix="programming-editor" label="Assignment sections" tabs={TABS} active={active} onSelect={setActive} />
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto" role="tabpanel" id="programming-editor-tabpanel" aria-labelledby={`programming-editor-tab-${active}`}>
-        {active === "instructions" && (
-          <div className="lesson-tab-panel">
-            {handouts.map((block) => (
-              <div key={block.id} className="course-notes-content lesson-content-editor" dangerouslySetInnerHTML={{ __html: block.bodyHtml! }} />
-            ))}
-          </div>
-        )}
+        {active === "instructions" && <InstructionsEditor courseCode={courseCode} lessonId={lessonId} blocks={blocks} onBlocksChange={onBlocksChange} />}
 
         {active !== "instructions" && assignment === undefined && (
           <p className="px-8 py-6 text-sm text-gray-500 flex items-center gap-2">
@@ -91,111 +94,87 @@ export default function InstructorProgrammingLessonPane({
           </p>
         )}
         {active !== "instructions" && assignment === null && (
-          <p className="px-8 py-6 text-sm text-gray-500">
-            No code is linked to this assignment yet. Import the course&apos;s repository, or a folder or archive with the
-            starter code and grader, and it will attach here.
-          </p>
+          <div className="px-8 py-6 flex flex-col gap-3 text-sm max-w-2xl">
+            <p className="text-gray-600">
+              No code is linked to this assignment yet. Import the course&apos;s repository or an archive with the starter
+              code and grader, or set it up by hand: upload the files and write the grading commands yourself.
+            </p>
+            <button type="button" onClick={create} disabled={creating} className="self-start bg-primary text-white px-3 py-1.5 disabled:opacity-50">
+              {creating ? "Setting up…" : "Set up autograding by hand"}
+            </button>
+            {error && <p className="text-red-600">{error}</p>}
+          </div>
         )}
 
         {active === "submit" && assignment && (
           <div className="px-8 py-6 flex flex-col gap-2">
             <p className="text-xs text-gray-500">Student preview</p>
-            <ProgrammingSubmissionCard
-              assignment={assignment.student}
-              getStarterLink={() => getStarterFilesLinkForEditor(courseCode, lessonId)}
-            />
+            <ProgrammingSubmissionCard assignment={assignment.student} getStarterLink={() => getStarterFilesLinkForEditor(courseCode, lessonId)} />
           </div>
         )}
 
-        {active === "grading" && assignment && <GradingDetails assignment={assignment} />}
-      </div>
-    </div>
-  );
-}
-
-function GradingDetails({ assignment }: { assignment: InstructorProgrammingView }) {
-  const { grader } = assignment;
-  return (
-    <div className="px-8 py-6 flex flex-col gap-5 text-sm">
-      <p className="text-xs text-gray-500">
-        Only instructors see this. It is what the import stored for an autograder to run; nothing runs yet.
-      </p>
-
-      <div className={`border px-4 py-3 ${assignment.status === "ready" ? "border-green-200 bg-green-50" : "border-amber-200 bg-amber-50"}`}>
-        <p className="font-bold">{assignment.status === "ready" ? "Ready to autograde" : "Needs review before autograding"}</p>
-        {assignment.reviewNotes.length > 0 && (
-          <ul className="list-disc pl-5 mt-1.5 flex flex-col gap-1 text-gray-700">
-            {assignment.reviewNotes.map((note) => (
-              <li key={note}>{note}</li>
-            ))}
-          </ul>
+        {active === "grading" && assignment && (
+          <ProgrammingGradingEditor assignment={assignment} courseCode={courseCode} lessonId={lessonId} onChanged={() => void load()} />
         )}
       </div>
+    </div>
+  );
+}
 
-      {grader && (
-        <>
-          <Detail label="Grader">
-            {GRADER_LABELS[grader.format] ?? grader.format} · {grader.fileCount} files stored privately
-            {assignment.sourceUrl && (
-              <>
-                {" · "}
-                <a href={assignment.sourceUrl} target="_blank" rel="noreferrer" className="underline">
-                  source
-                </a>
-              </>
-            )}
-          </Detail>
-          {(grader.graderFiles.length > 0 || grader.testFiles.length > 0) && (
-            <Detail label="Grader and test files">
-              <FileList paths={[...grader.graderFiles, ...grader.testFiles]} />
-            </Detail>
-          )}
-          <Detail label="Runs in">
-            <code className="text-[13px]">{grader.runSpec.image || "(no image chosen)"}</code>
-            {" · "}
-            {grader.runSpec.timeoutSeconds}s limit · {grader.runSpec.needsNetwork ? "needs network" : "no network"}
-          </Detail>
-          {grader.runSpec.setup.length > 0 && (
-            <Detail label="Setup">
-              <Commands lines={grader.runSpec.setup} />
-            </Detail>
-          )}
-          <Detail label="Grading commands">
-            {grader.runSpec.commands.length > 0 ? (
-              <Commands lines={grader.runSpec.commands.map((c) => (c.points != null ? `${c.run}    # ${c.points} pts` : c.run))} />
-            ) : (
-              <span className="text-gray-500">None yet. Someone needs to write the tests that grade this.</span>
-            )}
-          </Detail>
-        </>
+function InstructionsEditor({
+  courseCode,
+  lessonId,
+  blocks,
+  onBlocksChange,
+}: {
+  courseCode: string;
+  lessonId: string;
+  blocks: LessonBlockView[];
+  onBlocksChange: (update: (blocks: LessonBlockView[]) => LessonBlockView[]) => void;
+}) {
+  const [adding, setAdding] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const handouts = blocks.filter((b) => b.kind === "course_notes" || (b.kind === "slide_file" && b.bodyHtml));
+
+  const add = () => {
+    setAdding(true);
+    setError(null);
+    addLessonBlockForEditor(courseCode, lessonId, { kind: "course_notes" })
+      .then((b) =>
+        onBlocksChange((prev) => [
+          ...prev,
+          { id: b.id, kind: b.kind, title: b.title, renderMode: null, bodyHtml: b.bodyHtml, renderedImageUrls: null, pdfUrl: null, videoUrl: null, checkpoints: null, questionGroupId: null, questions: null },
+        ])
+      )
+      .catch((e) => setError(e instanceof Error ? e.message : "Couldn't add instructions."))
+      .finally(() => setAdding(false));
+  };
+
+  return (
+    <div className="lesson-tab-panel flex flex-col gap-6">
+      {handouts.map((block) =>
+        block.kind === "course_notes" ? (
+          <NotesBlockEditor
+            key={block.id}
+            courseCode={courseCode}
+            lessonId={lessonId}
+            blockId={block.id}
+            initialHtml={block.bodyHtml ?? ""}
+            onSaved={(html) => onBlocksChange((prev) => prev.map((b) => (b.id === block.id ? { ...b, bodyHtml: html } : b)))}
+          />
+        ) : (
+          <div key={block.id} className="course-notes-content lesson-content-editor" dangerouslySetInnerHTML={{ __html: block.bodyHtml! }} />
+        )
+      )}
+      {!blocks.some((b) => b.kind === "course_notes") && (
+        <div className="flex flex-col gap-2 text-sm">
+          {handouts.length === 0 && <p className="text-gray-500">No instructions yet.</p>}
+          <button type="button" onClick={add} disabled={adding} className="self-start inline-flex items-center gap-1.5 border border-gray-300 px-3 py-1.5 hover:bg-gray-50 disabled:opacity-50">
+            <FileText size={14} /> {adding ? "Adding…" : "Write instructions"}
+          </button>
+          {error && <p className="text-red-600">{error}</p>}
+        </div>
       )}
     </div>
-  );
-}
-
-function Detail({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <p className="text-xs text-gray-500 mb-1">{label}</p>
-      <div>{children}</div>
-    </div>
-  );
-}
-
-function Commands({ lines }: { lines: string[] }) {
-  return <pre className="text-[13px] bg-gray-50 border border-gray-200 px-3 py-2 overflow-x-auto whitespace-pre-wrap">{lines.join("\n")}</pre>;
-}
-
-function FileList({ paths }: { paths: string[] }) {
-  const shown = paths.slice(0, 12);
-  return (
-    <ul className="flex flex-col gap-0.5">
-      {shown.map((path) => (
-        <li key={path}>
-          <code className="text-[13px]">{path}</code>
-        </li>
-      ))}
-      {paths.length > shown.length && <li className="text-gray-500">and {paths.length - shown.length} more</li>}
-    </ul>
   );
 }

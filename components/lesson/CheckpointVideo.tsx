@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Captions, Check, CircleHelp, Maximize, Minimize, Pause, Play, Volume2, VolumeX } from "lucide-react";
-import RichText from "@/components/quiz/RichText";
-import { checkpointReached, segmentAt, type CheckpointQuestion, type VideoCheckpoint } from "@/lib/lesson/checkpoints";
+import CheckpointOverlay from "@/components/learn/CheckpointOverlay";
+import { checkpointReached, segmentAt, type VideoCheckpoint } from "@/lib/lesson/checkpoints";
 
 // A lecture video that pauses at the end of each segment for a few ungraded
 // multiple-choice questions. Unlimited tries; the answer shows once the learner
@@ -69,80 +69,13 @@ function formatTime(seconds: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${rest}` : `${m}:${rest}`;
 }
 
-function CheckpointQuestionCard({ question, number }: { question: CheckpointQuestion; number: number }) {
-  const [wrong, setWrong] = useState<Set<number>>(new Set());
-  const [result, setResult] = useState<"correct" | "revealed" | null>(null);
-  const wrongTotal = question.choices.length - 1;
-
-  const pick = (index: number) => {
-    if (result || wrong.has(index)) return;
-    if (index === question.answerIndex) {
-      setResult("correct");
-      return;
-    }
-    const next = new Set(wrong).add(index);
-    setWrong(next);
-    if (next.size >= wrongTotal) setResult("revealed");
-  };
-
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex gap-1.5 text-gray-900">
-        <span className="text-sm font-semibold">{number}.</span>
-        <RichText className="font-medium flex-1 min-w-0">{question.prompt}</RichText>
-      </div>
-      <div className="flex flex-col gap-1.5">
-        {question.choices.map((choice, index) => {
-          const isAnswer = result !== null && index === question.answerIndex;
-          const isWrong = wrong.has(index);
-          return (
-            <div
-              key={index}
-              role="button"
-              tabIndex={result !== null || isWrong ? -1 : 0}
-              aria-disabled={result !== null || isWrong}
-              onClick={() => pick(index)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  pick(index);
-                }
-              }}
-              className={`text-left text-sm rounded border px-3 py-2 transition-colors cursor-pointer aria-disabled:cursor-default ${
-                isAnswer
-                  ? "border-green-600 bg-green-50 text-green-900"
-                  : isWrong
-                    ? "border-red-300 bg-red-50 text-red-800 line-through"
-                    : result
-                      ? "border-gray-200 text-gray-400"
-                      : "border-gray-200 hover:border-gray-400 hover:bg-gray-50"
-              }`}
-            >
-              <RichText>{choice}</RichText>
-            </div>
-          );
-        })}
-      </div>
-      <div className="flex items-center gap-3 text-xs min-h-5">
-        {result === "correct" && <span className="text-green-700 font-semibold">Correct!</span>}
-        {result === "revealed" && <span className="text-gray-600">The answer is highlighted above.</span>}
-        {result === null && wrong.size > 0 && <span className="text-red-700">Not quite, try another choice.</span>}
-        {result === null && (
-          <button type="button" onClick={() => setResult("revealed")} className="text-gray-500 underline hover:text-gray-800">
-            Show answer
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
-
 export default function CheckpointVideo({
   videoId,
   title,
   startSec,
   endSec,
   checkpoints,
+  onWatched,
 }: {
   videoId: string;
   title: string | null;
@@ -150,6 +83,8 @@ export default function CheckpointVideo({
   startSec: number;
   endSec: number | null;
   checkpoints: VideoCheckpoint[];
+  /** Called once, when the learner has watched ~90% of this lesson's part. */
+  onWatched?: () => void;
 }) {
   const mountRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -168,9 +103,12 @@ export default function CheckpointVideo({
   const [current, setCurrent] = useState(0);
   // The player is built once per video; it reads the latest checkpoints from here.
   const checkpointsRef = useRef(checkpoints);
+  const onWatchedRef = useRef(onWatched);
+  const watchedRef = useRef(false);
   useEffect(() => {
     checkpointsRef.current = checkpoints;
-  }, [checkpoints]);
+    onWatchedRef.current = onWatched;
+  }, [checkpoints, onWatched]);
 
   // Build the player once per video.
   useEffect(() => {
@@ -204,6 +142,12 @@ export default function CheckpointVideo({
               }
               const list = checkpointsRef.current;
               if (list.length > 0) setCurrent(segmentAt(list, now));
+              // ~90% of this lesson's part watched completes the lesson.
+              const stop = endSec ?? list.at(-1)?.endSec ?? player.getDuration();
+              if (!watchedRef.current && stop > startSec && (now - startSec) / (stop - startSec) >= 0.9) {
+                watchedRef.current = true;
+                onWatchedRef.current?.();
+              }
               if (endSec !== null && now >= endSec && before < endSec) {
                 player.pauseVideo();
                 return;
@@ -232,6 +176,12 @@ export default function CheckpointVideo({
   const finish = useCallback((index: number) => {
     doneRef.current = new Set(doneRef.current).add(index);
     setDone(doneRef.current);
+    setOpen(null);
+    playerRef.current?.playVideo();
+  }, []);
+
+  // Leave a checkpoint without finishing it: its marker stays open.
+  const skip = useCallback(() => {
     setOpen(null);
     playerRef.current?.playVideo();
   }, []);
@@ -267,6 +217,26 @@ export default function CheckpointVideo({
   const pauseNumber = open !== null ? pauses.indexOf(open) + 1 : 0;
   const covered =
     open !== null ? checkpoints.slice((pauses[pauseNumber - 2] ?? -1) + 1, open + 1).map((c) => c.title) : [];
+  const continueAfter = useCallback(() => {
+    if (open !== null) finish(open);
+  }, [open, finish]);
+  // Replay the stretch the open checkpoint covers (from the end of the previous pause).
+  const rewatch = useCallback(() => {
+    if (open === null) return;
+    const from = checkpoints[(pauses[pauseNumber - 2] ?? -1) + 1]?.startSec ?? startSec;
+    doneRef.current = new Set(doneRef.current).add(open);
+    setDone(doneRef.current);
+    setOpen(null);
+    lastTimeRef.current = from;
+    playerRef.current?.seekTo(from, true);
+    playerRef.current?.playVideo();
+  }, [open, checkpoints, pauses, pauseNumber, startSec]);
+  // A heads-up a few seconds before the video pauses for questions.
+  const upcoming =
+    playing && open === null
+      ? checkpoints.find((c, i) => c.questions.length > 0 && !done.has(i) && c.endSec - time > 0 && c.endSec - time <= 4)
+      : undefined;
+  const cue = upcoming ? Math.max(1, Math.ceil(upcoming.endSec - time)) : null;
   const rangeStart = startSec;
   const rangeEnd = endSec ?? checkpoints.at(-1)?.endSec ?? duration;
   const span = rangeEnd !== null && rangeEnd > rangeStart ? rangeEnd - rangeStart : null;
@@ -307,7 +277,20 @@ export default function CheckpointVideo({
 
   return (
     <div className="lesson-video-wrap flex flex-col gap-4">
-      <div ref={frameRef} className={`flex flex-col bg-black ${isFullscreen ? "h-full w-full" : ""}`}>
+      <div ref={frameRef} className={`relative flex flex-col bg-black ${isFullscreen ? "h-full w-full" : ""}`}>
+        {/* Questions cover the whole player (picture and controls): the video's rectangle on the page, the screen in full screen. */}
+        {active && open !== null && (
+          <CheckpointOverlay
+            key={open}
+            label={`Quick check ${pauseNumber} of ${pauses.length}`}
+            covers={covered}
+            questions={active.questions}
+            onContinue={continueAfter}
+            onSkip={skip}
+            onRewatch={rewatch}
+          />
+        )}
+
         <div className={`relative w-full ${isFullscreen ? "flex-1 min-h-0" : "aspect-video"}`}>
           <div
             ref={mountRef}
@@ -315,36 +298,12 @@ export default function CheckpointVideo({
             aria-label={title ? `Video: ${title}` : "Lesson video"}
           />
 
-          {active && open !== null && (
-            <div className="absolute inset-0 z-10 bg-black/75 flex items-center justify-center p-3 sm:p-6">
-              <section
-                className="w-full max-w-xl max-h-full overflow-y-auto rounded-lg bg-white p-4 sm:p-5 flex flex-col gap-4 shadow-xl"
-                role="dialog"
-                aria-label={`Checkpoint: ${active.title}`}
-              >
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-wide text-gray-500">
-                    Checkpoint {pauseNumber} of {pauses.length}
-                  </p>
-                  <h3 className="text-base font-semibold text-gray-900">Check your understanding</h3>
-                  <p className="text-xs text-gray-600">Covers: {covered.join(" · ")}</p>
-                  <p className="text-xs text-gray-500">Practice only: not graded, try as many times as you like.</p>
-                </div>
-                {active.questions.map((question, index) => (
-                  <CheckpointQuestionCard key={`${open}-${index}`} question={question} number={index + 1} />
-                ))}
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => finish(open)}
-                    className="inline-flex items-center gap-1.5 text-sm font-bold text-white bg-black rounded px-4 py-2"
-                  >
-                    <Play size={14} aria-hidden /> Continue watching
-                  </button>
-                </div>
-              </section>
+          {cue && (
+            <div className="cp-cue" aria-hidden>
+              <i /> Quick check in {cue}s
             </div>
           )}
+
         </div>
 
         {/* The only timeline: this lesson's part of the lecture, with a dot where each checkpoint's questions are. */}
@@ -387,7 +346,7 @@ export default function CheckpointVideo({
                       openCheckpoint(index);
                     }}
                     className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 h-3.5 w-3.5 rounded-full border-2 border-black ${
-                      done.has(index) ? "bg-green-400" : "bg-yellow-300"
+                      done.has(index) ? "bg-white" : "bg-black ring-2 ring-white"
                     }`}
                     style={{ left: `${percent(checkpoint.endSec)}%` }}
                   />

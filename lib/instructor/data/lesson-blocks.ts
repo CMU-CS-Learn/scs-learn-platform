@@ -1,8 +1,9 @@
 "use server";
 
-import { requireInstructor } from "@/lib/instructor/data/current-instructor";
-
+import { requireCourseInstructor, requireInstructor } from "@/lib/instructor/data/current-instructor";
+import { parseCheckpoints, serializeCheckpoints, type VideoCheckpoint } from "@/lib/lesson/checkpoints";
 import { createClient } from "@/lib/supabase/server";
+import { createServiceClient } from "@/lib/supabase/service";
 
 export type LessonBlockKind = "slide_file" | "video" | "question_group" | "course_notes";
 export type SlideFileRenderMode = "pdf_embed" | "slide_card_images" | "slide_rendered_images";
@@ -128,4 +129,104 @@ export async function getLessonBlocks(lessonId: string): Promise<LessonBlock[]> 
   if (error) throw new Error(error.message);
 
   return (data ?? []).map(toLessonBlock);
+}
+
+// ---------------------------------------------------------------------------
+// Editing blocks in the course editor (imported lessons are made of blocks).
+// Every action checks that the block's lesson belongs to a course the caller
+// teaches, then writes with the service client.
+
+async function lessonCourseCode(lessonId: string): Promise<string | null> {
+  const { data } = await createServiceClient().from("lessons").select("units(courses(code))").eq("id", lessonId).maybeSingle();
+  return (data as { units?: { courses?: { code?: string } } } | null)?.units?.courses?.code ?? null;
+}
+
+async function requireLessonInCourse(courseCode: string, lessonId: string): Promise<void> {
+  await requireCourseInstructor(courseCode);
+  if ((await lessonCourseCode(lessonId)) !== courseCode) throw new Error("That lesson isn't in this course.");
+}
+
+async function requireBlockInCourse(courseCode: string, blockId: string): Promise<{ lessonId: string; kind: LessonBlockKind }> {
+  await requireCourseInstructor(courseCode);
+  const { data } = await createServiceClient().from("lesson_blocks").select("lesson_id, kind").eq("id", blockId).maybeSingle();
+  if (!data || (await lessonCourseCode(data.lesson_id as string)) !== courseCode) throw new Error("That block isn't in this course.");
+  return { lessonId: data.lesson_id as string, kind: data.kind as LessonBlockKind };
+}
+
+async function touchLesson(lessonId: string): Promise<void> {
+  await createServiceClient().from("lessons").update({ updated_at: new Date().toISOString() }).eq("id", lessonId);
+}
+
+export type LessonBlockEdit = {
+  title?: string | null;
+  /** Text blocks (course notes, handouts). */
+  bodyHtml?: string;
+  /** Video blocks. */
+  videoUrl?: string;
+  /** Video blocks: null or [] removes the checkpoints. */
+  checkpoints?: VideoCheckpoint[] | null;
+};
+
+export async function updateLessonBlockForEditor(courseCode: string, blockId: string, edit: LessonBlockEdit): Promise<void> {
+  const { lessonId, kind } = await requireBlockInCourse(courseCode, blockId);
+  const update: Record<string, unknown> = {};
+  if (edit.title !== undefined) update.title = edit.title?.trim() || null;
+  if (edit.bodyHtml !== undefined) {
+    if (kind !== "course_notes") throw new Error("Only text blocks have editable text.");
+    update.body_html = edit.bodyHtml;
+  }
+  if (edit.videoUrl !== undefined || edit.checkpoints !== undefined) {
+    if (kind !== "video") throw new Error("Only video blocks have a video.");
+    if (edit.videoUrl !== undefined) {
+      const url = edit.videoUrl.trim();
+      if (!/^https?:\/\//i.test(url)) throw new Error("The video link must start with http:// or https://.");
+      update.video_url = url;
+    }
+    if (edit.checkpoints !== undefined) {
+      // Round-trip through the parser so only well-formed checkpoints are stored.
+      const clean = edit.checkpoints?.length ? parseCheckpoints(serializeCheckpoints(edit.checkpoints)) : null;
+      update.body_html = clean?.length ? serializeCheckpoints(clean) : null;
+    }
+  }
+  if (Object.keys(update).length === 0) return;
+  const { error } = await createServiceClient().from("lesson_blocks").update(update).eq("id", blockId);
+  if (error) throw new Error(error.message);
+  await touchLesson(lessonId);
+}
+
+export async function deleteLessonBlockForEditor(courseCode: string, blockId: string): Promise<void> {
+  const { lessonId, kind } = await requireBlockInCourse(courseCode, blockId);
+  if (kind === "question_group") throw new Error("Delete questions from the quiz editor instead.");
+  const { error } = await createServiceClient().from("lesson_blocks").delete().eq("id", blockId);
+  if (error) throw new Error(error.message);
+  await touchLesson(lessonId);
+}
+
+/** A new text or video block at the end of a lesson. */
+export async function addLessonBlockForEditor(
+  courseCode: string,
+  lessonId: string,
+  block: { kind: "course_notes"; bodyHtml?: string; title?: string | null } | { kind: "video"; videoUrl: string; title?: string | null }
+): Promise<LessonBlock> {
+  await requireLessonInCourse(courseCode, lessonId);
+  const supabase = createServiceClient();
+  const { data: last } = await supabase.from("lesson_blocks").select("position").eq("lesson_id", lessonId).order("position", { ascending: false }).limit(1).maybeSingle();
+  const position = ((last?.position as number | undefined) ?? -1) + 1;
+  if (block.kind === "video" && !/^https?:\/\//i.test(block.videoUrl.trim())) throw new Error("The video link must start with http:// or https://.");
+  const { data, error } = await supabase
+    .from("lesson_blocks")
+    .insert({
+      lesson_id: lessonId,
+      position,
+      kind: block.kind,
+      title: block.title?.trim() || null,
+      source_drive_file_id: null,
+      body_html: block.kind === "course_notes" ? (block.bodyHtml ?? "<p></p>") : null,
+      video_url: block.kind === "video" ? block.videoUrl.trim() : null,
+    })
+    .select(BLOCK_COLUMNS)
+    .single();
+  if (error || !data) throw new Error(error?.message ?? "Couldn't add the block.");
+  await touchLesson(lessonId);
+  return toLessonBlock(data);
 }

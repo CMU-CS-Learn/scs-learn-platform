@@ -11,6 +11,7 @@ import {
   lessonLabelToType,
   lessonTypeToLabel,
   type InstructorCourse,
+  type LessonBlockView,
   type Unit,
 } from "@/lib/instructor/mock-data";
 import { formatRelativeTime } from "@/lib/instructor/format";
@@ -391,6 +392,18 @@ export default function CourseEditorClient({
     });
   };
 
+  /** Block edits made in the editor, kept in local state so switching lessons keeps them. */
+  const updateSelectedLessonBlocks = (update: (blocks: LessonBlockView[]) => LessonBlockView[]) => {
+    const lessonId = selectedLessonId;
+    const now = new Date().toISOString();
+    setUnits((prev) =>
+      prev.map((u) => ({
+        ...u,
+        lessons: u.lessons.map((l) => (l.id === lessonId ? { ...l, blocks: update(l.blocks), updatedAt: now } : l)),
+      }))
+    );
+  };
+
   const selectedLessonHasQuizQuestions =
     selectedLesson?.type === "quiz" ||
     (selectedLesson?.type !== "external" &&
@@ -455,6 +468,7 @@ export default function CourseEditorClient({
           selectedLesson.type === "programming" ? (
             <InstructorProgrammingLessonPane
               key={`programming-${selectedLessonId}`}
+              onBlocksChange={updateSelectedLessonBlocks}
               courseCode={course.code}
               lessonId={selectedLesson.id}
               lessonTitle={selectedLesson.title}
@@ -476,6 +490,8 @@ export default function CourseEditorClient({
               <BlockLessonViewer
                 key={`blocks-${selectedLessonId}`}
                 courseCode={course.code}
+                lessonId={selectedLesson.id}
+                onBlocksChange={updateSelectedLessonBlocks}
                 blocks={selectedLesson.blocks}
                 lessonType={selectedLesson.type}
                 lessonTitle={selectedLesson.title}

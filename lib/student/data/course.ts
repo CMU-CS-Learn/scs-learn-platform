@@ -346,7 +346,7 @@ export async function listStudentCourses(): Promise<StudentCourseSummary[]> {
     supabase
       .from("courses")
       .select(
-        "code, title, department, track, units(id, position, lessons(id, code, title, type, position, is_published))"
+        "code, title, department, track, units(id, code, title, position, lessons(id, code, title, type, position, is_published))"
       )
       .order("code"),
     getLaunchingUser(),
@@ -363,6 +363,8 @@ export async function listStudentCourses(): Promise<StudentCourseSummary[]> {
   };
   type SummaryUnitRow = {
     id: string;
+    code: string;
+    title: string;
     position: number;
     lessons: SummaryLessonRow[];
   };
@@ -403,6 +405,9 @@ export async function listStudentCourses(): Promise<StudentCourseSummary[]> {
 
     const resumeLesson =
       lessons.find((lesson) => !completedByLessonId.has(lesson.id)) ?? lessons[0] ?? null;
+    const resumeUnitIndex = resumeLesson
+      ? unitsWithPublished.findIndex((unit) => unit.lessons.some((lesson) => lesson.id === resumeLesson.id))
+      : -1;
 
     return {
       code: course.code,
@@ -418,6 +423,18 @@ export async function listStudentCourses(): Promise<StudentCourseSummary[]> {
       resumeLessonId: resumeLesson?.id ?? null,
       resumeLessonCode: resumeLesson?.code ?? null,
       resumeLessonTitle: resumeLesson?.title ?? null,
+      resumeLessonType: (resumeLesson?.type as LessonType | undefined) ?? null,
+      resumeUnitIndex: resumeUnitIndex >= 0 ? resumeUnitIndex : null,
+      units: unitsWithPublished.map((unit) => ({
+        code: unit.code,
+        title: unit.title,
+        done: unit.lessons.filter((lesson) => completedByLessonId.has(lesson.id)).length,
+        total: unit.lessons.length,
+      })),
+      completionDates: lessons.flatMap((lesson) => {
+        const at = completedByLessonId.get(lesson.id);
+        return at ? [at] : [];
+      }),
     };
   });
 }
@@ -446,4 +463,46 @@ export async function getStudentCourse(courseCode: string): Promise<StudentCours
     lesson.programming = programmingByLessonId.get(lesson.id) ?? null;
   }
   return studentCourse;
+}
+
+/**
+ * The signed-out preview of a course: its outline, with only the first lesson
+ * open. Every other lesson's content (blocks, questions, HTML) is withheld
+ * here on the server, so nothing locked reaches the browser. Uses the service
+ * client: there is no learner, and only published lessons are returned.
+ */
+export async function getPreviewCourse(
+  courseCode: string
+): Promise<{ course: StudentCourse; previewLessonId: string; previewLessonCode: string } | null> {
+  const supabase = createServiceClient();
+  const { data, error } = await supabase
+    .from("courses")
+    .select(COURSE_WITH_CONTENT_SELECT)
+    .eq("code", courseCode)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) return null;
+
+  const none = new Map();
+  const course = toCourse(data as unknown as CourseRow, none, none, none, none);
+  const lessons = course.units.flatMap((u) => u.lessons);
+  const free = lessons[0];
+  if (!free) return null;
+
+  for (const lesson of lessons) {
+    lesson.quizSubmission = null;
+    lesson.completedAt = null;
+    if (lesson.id === free.id) continue;
+    lesson.locked = true;
+    lesson.hasVideo = lesson.blocks.some((b) => b.kind === "video" && Boolean(b.videoUrl));
+    // Keep the shape the outline needs (a quiz still reads as a quiz), drop the content.
+    const isQuiz = lesson.blocks.some((b) => (b.questions?.length ?? 0) > 0);
+    lesson.blocks = [];
+    if (isQuiz && lesson.type === "lesson") lesson.type = "quiz";
+    lesson.contentHtml = "";
+    lesson.autolab = null;
+    lesson.lti = null;
+    lesson.programming = null;
+  }
+  return { course, previewLessonId: free.id, previewLessonCode: free.code };
 }

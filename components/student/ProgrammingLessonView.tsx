@@ -23,9 +23,8 @@ export default function ProgrammingLessonView({ lesson, footer }: { lesson: Stud
   const active = tabs.includes(selected) ? selected : tabs[0]!;
 
   return (
-    <div className="h-full min-h-0 min-w-0 overflow-hidden bg-white flex flex-col">
-      <div className="assignment-header shrink-0">
-        <h1 className="topic-lesson-title">{lesson.title}</h1>
+    <div className="min-w-0 bg-white flex flex-col">
+      <div className="shrink-0">
         <AssignmentTabs
           idPrefix="programming"
           label="Assignment sections"
@@ -36,7 +35,6 @@ export default function ProgrammingLessonView({ lesson, footer }: { lesson: Stud
       </div>
 
       <div
-        className="flex-1 min-h-0 overflow-y-auto"
         role="tabpanel"
         id="programming-tabpanel"
         aria-labelledby={`programming-tab-${active}`}
@@ -52,7 +50,7 @@ export default function ProgrammingLessonView({ lesson, footer }: { lesson: Stud
             ))}
           </div>
         ) : (
-          <div className="px-8 py-6">
+          <div className="py-6">
             {lesson.programming ? (
               <ProgrammingSubmissionCard assignment={lesson.programming} />
             ) : (

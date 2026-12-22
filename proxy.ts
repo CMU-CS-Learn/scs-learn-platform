@@ -43,6 +43,11 @@ export async function proxy(request: NextRequest) {
 
   if (!user) {
     const { pathname, search } = request.nextUrl;
+    // A course's lesson page opens signed out as a free preview: the page
+    // itself withholds everything but the first lesson (getPreviewCourse).
+    if (/^\/student\/[^/]+\/learn\/?$/.test(pathname)) {
+      return response;
+    }
     if (pathname.startsWith("/api/")) {
       return NextResponse.json({ error: "Sign in required" }, { status: 401 });
     }

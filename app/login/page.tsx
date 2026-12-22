@@ -7,6 +7,8 @@ import { getSessionUser } from "@/lib/auth/session";
 import { safeNextPath } from "@/lib/auth/redirect";
 import { isDevInstantSignIn } from "@/lib/auth/actions";
 import { getAuthSettings } from "@/lib/auth/settings";
+import { getSignInContext, type SignInContext } from "@/lib/auth/sign-in-context";
+import "@/components/learn/learn.css";
 
 const ERROR_MESSAGES: Record<string, string> = {
   link_invalid: "That sign-in link is invalid or has expired. Request a new one below.",
@@ -23,6 +25,53 @@ const ERROR_MESSAGES: Record<string, string> = {
  * people to the page that sent them, /dashboard routes by role otherwise, and
  * ?mode=signup opens on the Create account tab.
  */
+function Box({ on }: { on: boolean }) {
+  return (
+    <span aria-hidden className={`si-box ${on ? "on" : "off"}`}>
+      {on && (
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="square">
+          <path d="M5 12.5l4.5 4.5L19 7.5" />
+        </svg>
+      )}
+    </span>
+  );
+}
+
+/** Sign-in asked for from a lesson: say where the learner is going (design: Sign in, core journey v2). */
+function LessonContextPanel({ context }: { context: SignInContext }) {
+  return (
+    <section className="lx si-ctx hidden flex-col lg:order-2 lg:flex">
+      <p className="eb">Next lesson</p>
+      <p className="serif" style={{ margin: 0, fontSize: "var(--fs-h3)", fontWeight: 700, lineHeight: 1.2 }}>
+        {context.next.code} {context.next.title}
+      </p>
+      <p className="meta">
+        {context.courseCode} {context.courseTitle}
+      </p>
+      <ul className="si-list">
+        {context.preview && (
+          <li>
+            <Box on />
+            <span>
+              {context.preview.code} {context.preview.title}
+            </span>
+            <span className="vh">free preview</span>
+          </li>
+        )}
+        <li style={{ fontWeight: 700 }}>
+          <Box on={false} />
+          <span>
+            {context.next.code} {context.next.title}
+          </span>
+        </li>
+      </ul>
+      <p className="meta" style={{ marginTop: "auto" }}>
+        Free. Your progress is saved once you&rsquo;re signed in.
+      </p>
+    </section>
+  );
+}
+
 export default async function LoginPage({
   searchParams,
 }: {
@@ -35,10 +84,13 @@ export default async function LoginPage({
     redirect(next);
   }
 
+  const lessonContext = await getSignInContext(next);
+
   return (
     <main className="grid min-h-screen bg-white text-black lg:grid-cols-2">
+      {lessonContext && <LessonContextPanel context={lessonContext} />}
       {/* Brand panel (desktop): close-up of the landing-page hero learner, named CS Learn at the bottom. */}
-      <section className="relative isolate hidden flex-col justify-end overflow-hidden bg-black p-10 text-white lg:order-2 lg:flex xl:p-14">
+      <section className={`relative isolate hidden flex-col justify-end overflow-hidden bg-black p-10 text-white lg:order-2 xl:p-14 ${lessonContext ? "" : "lg:flex"}`}>
         <Image
           src="/landing/photos/learner-headphones.jpg"
           alt=""
@@ -82,7 +134,9 @@ export default async function LoginPage({
 
         <div className="flex flex-1 items-center justify-center px-5 py-12 sm:px-8">
           <div className="w-full max-w-sm">
-            <h1 className="mb-8 font-serif text-4xl font-semibold">Sign in to CS Learn</h1>
+            <h1 className="mb-8 font-serif text-4xl font-semibold">
+              {lessonContext ? "Sign in to keep learning" : "Sign in to CS Learn"}
+            </h1>
             <LoginForm
               next={next}
               initialError={error ? ERROR_MESSAGES[error] : undefined}

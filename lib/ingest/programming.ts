@@ -221,7 +221,8 @@ function guessWithoutAi(bundle: CodeBundle, manifest: GraderManifest): Analysis 
     submissionFiles: [],
     acceptedExtensions: language ? [`.${language}`] : [],
     isLinkSubmission: false,
-    hiddenPaths: manifest.graderFiles,
+    // A plain test suite usually ships to students; only real grader formats are hidden.
+    hiddenPaths: manifest.format === "tests" ? [] : manifest.graderFiles,
     solutionPaths: [],
     handoutArchivePath: null,
     runSpec: { image: "", setup: [], workdir: null, submissionDestination: ".", commands: [], resultFormat: "test_summary", timeoutSeconds: 300, needsNetwork: false },

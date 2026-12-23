@@ -1,7 +1,7 @@
 // The contract between the course import (which fills these in) and the
 // grading engine (which reads them). The jsonb columns of
 // programming_assignments / autograder_artifacts hold these shapes; see
-// supabase/migrations/add-programming-assignments.sql.
+// supabase/migrations/20261222195645_add_programming_assignments.sql.
 
 export type GraderFormat = "autolab" | "gradescope" | "github_classroom" | "tests" | "none";
 

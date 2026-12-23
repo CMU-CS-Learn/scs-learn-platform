@@ -305,7 +305,7 @@ async function upload(path: string, bytes: Buffer, contentType: string): Promise
   if (error) {
     throw new Error(
       /bucket not found/i.test(error.message)
-        ? `Storage bucket "${BUCKET}" doesn't exist - run supabase/migrations/add-programming-assignments.sql.`
+        ? `Storage bucket "${BUCKET}" doesn't exist - run supabase/migrations/20261222195645_add_programming_assignments.sql.`
         : error.message
     );
   }
@@ -360,7 +360,7 @@ async function alreadyStored(courseId: string): Promise<Set<string>> {
   if (error) {
     throw new Error(
       /relation .* does not exist|could not find the table/i.test(error.message)
-        ? "Programming assignments need the database update in supabase/migrations/add-programming-assignments.sql."
+        ? "Programming assignments need the database update in supabase/migrations/20261222195645_add_programming_assignments.sql."
         : error.message
     );
   }
@@ -382,7 +382,7 @@ async function makeProgrammingLesson(lessonId: string, writeupRef: string): Prom
   const { error } = await supabase.from("lessons").update({ type: "programming" }).eq("id", lessonId);
   if (!error) return null;
   return /lessons_type_check/.test(error.message)
-    ? "Assignments were saved as external lessons: run supabase/migrations/add-programming-lesson-type.sql, then import again to make them programming assignments."
+    ? "Assignments were saved as external lessons: run supabase/migrations/20261222195646_add_programming_lesson_type.sql, then import again to make them programming assignments."
     : `Couldn't make a lesson a programming assignment: ${error.message}`;
 }
 

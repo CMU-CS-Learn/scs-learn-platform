@@ -85,7 +85,11 @@ export const Video = Node.create({
 
   addAttributes() {
     return {
-      src: { default: null },
+      // sanitizeLessonHtml drops src from the div; data-video-src survives.
+      src: {
+        default: null,
+        parseHTML: (element) => element.getAttribute("src") ?? element.getAttribute("data-video-src"),
+      },
       href: {
         default: null,
         rendered: false,

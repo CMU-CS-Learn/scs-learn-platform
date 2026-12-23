@@ -4,7 +4,7 @@
 --
 -- RLS is enabled with no policies on purpose: messages hold personal data,
 -- so the browser anon key can neither read nor insert directly. Read them
--- in the Supabase table editor. Run in the Supabase SQL editor; safe to re-run.
+-- in the Supabase table editor. Safe on a database that already has the table.
 create table if not exists public.contact_messages (
   id uuid primary key default gen_random_uuid(),
   name text not null check (char_length(name) <= 120),

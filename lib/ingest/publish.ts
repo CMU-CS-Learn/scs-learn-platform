@@ -280,9 +280,9 @@ async function publishUnit(
       category: quizLessonCategory(assessment.category),
     };
     const created = await addLessonFromImport(unitId, lessonPatch).catch((error: unknown) => {
-      // Before add-programming-lesson-type.sql is run the database only knows external lessons.
+      // Before 20261222195646_add_programming_lesson_type.sql is run the database only knows external lessons.
       if (assessment.kind !== "programming" || !/lessons_type_check/.test(String(error))) throw error;
-      console.warn("publish: run supabase/migrations/add-programming-lesson-type.sql - saving a programming assignment as an external lesson for now");
+      console.warn("publish: run supabase/migrations/20261222195646_add_programming_lesson_type.sql - saving a programming assignment as an external lesson for now");
       return addLessonFromImport(unitId, { ...lessonPatch, type: "external" });
     });
     if (assessment.kind === "quiz") {

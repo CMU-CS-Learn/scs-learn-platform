@@ -1,6 +1,6 @@
 -- Programming assignments captured by the course import, stored so that only
 -- the grading engine is left to build: everything it needs to grade a
--- submission is here. Run in the Supabase SQL editor; safe to re-run.
+-- submission is here. Safe on a database that already has the tables.
 --
 -- Shapes of the jsonb columns are the TypeScript types in
 -- lib/programming/types.ts - keep the two in step.
@@ -75,3 +75,7 @@ create table if not exists public.autograder_artifacts (
 );
 alter table public.autograder_artifacts enable row level security;
 create index if not exists autograder_artifacts_assignment_idx on public.autograder_artifacts (assignment_id);
+
+-- 4. Explicit grants, whatever the project's default table privileges are.
+revoke all on table public.programming_assignments, public.autograder_artifacts from anon, authenticated;
+grant all on table public.programming_assignments, public.autograder_artifacts to service_role;

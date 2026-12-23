@@ -10,8 +10,8 @@ import { escapeHtml, extractImagesFromZipByPaths } from "@/lib/ingest/extract";
 import { blocksToHtml } from "@/lib/ingest/text";
 import type { ImportContext, SlideText, StagedFile } from "@/lib/ingest/types";
 import type { LessonBlockPatch } from "@/lib/instructor/data/lesson-blocks";
-import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
+import { isBlockedContentType } from "@/lib/storage/blocked-content-types";
+import { createServiceClient } from "@/lib/supabase/service";
 
 // Render (no AI): the instructor's file shown as-is - Google's own slide
 // renderer, an embedded PDF, notes HTML, or a video link. Assets are copied
@@ -44,14 +44,25 @@ function storageFolder(sourceRef: string): string {
   return `import/${createHash("sha256").update(sourceRef).digest("hex").slice(0, 32)}`;
 }
 
-/** Copies bytes into Storage under the file's storage folder. */
+/**
+ * Copies bytes into Storage under the file's storage folder. Service role:
+ * signed-in users may only write under "<lesson id>/..."
+ * (supabase/migrations/20261127150000_scope_lesson_media_storage.sql), and the
+ * import has already passed requireCourseInstructor.
+ */
 async function uploadAsset(
   sourceRef: string,
   data: Buffer,
   contentType: string,
   filename: string
 ): Promise<{ url: string; storagePath: string } | null> {
-  const supabase = createAdminClient() ?? (await createClient());
+  // The service role skips the storage policy that blocks these.
+  if (isBlockedContentType(contentType)) {
+    console.warn(`render: skipped ${filename}: blocked content type ${contentType}`);
+    return null;
+  }
+
+  const supabase = createServiceClient();
   const path = `${storageFolder(sourceRef)}/${slug(filename, "file")}`;
   const { error } = await supabase.storage.from(BUCKET).upload(path, data, { contentType, upsert: true });
   if (error) {

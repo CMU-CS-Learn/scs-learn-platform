@@ -1,6 +1,6 @@
 "use server";
 
-import { requireInstructor } from "@/lib/instructor/data/current-instructor";
+import { requireInstructorFor } from "@/lib/instructor/data/current-instructor";
 
 import { createClient } from "@/lib/supabase/server";
 import type { Attachment } from "@/lib/instructor/mock-data";
@@ -18,7 +18,10 @@ export async function addAttachment(
     lessonBlockId?: string | null;
   }
 ): Promise<Attachment> {
-  await requireInstructor();
+  await requireInstructorFor(
+    { lessonId },
+    ...(file.lessonBlockId ? [{ lessonBlockId: file.lessonBlockId }] : [])
+  );
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("attachments")
@@ -39,7 +42,7 @@ export async function addAttachment(
 }
 
 export async function deleteAttachment(attachmentId: string) {
-  await requireInstructor();
+  await requireInstructorFor({ attachmentId });
   const supabase = await createClient();
 
   const { data: attachment, error: fetchError } = await supabase
@@ -52,6 +55,11 @@ export async function deleteAttachment(attachmentId: string) {
   const { error: deleteError } = await supabase.from("attachments").delete().eq("id", attachmentId);
   if (deleteError) throw new Error(deleteError.message);
 
+  // Deliberately the user's client, not the service role: storage_path comes
+  // from the client when the attachment is created, so only RLS keeps this
+  // from deleting another course's file. Own "<lesson id>/..." uploads are
+  // removed; shared drive-import/ files (possibly used by other courses) are
+  // left in place.
   if (attachment?.storage_path) {
     await supabase.storage.from(BUCKET).remove([attachment.storage_path]);
   }

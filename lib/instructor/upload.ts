@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/client";
+import { BLOCKED_CONTENT_TYPE_MESSAGE, isBlockedContentType } from "@/lib/storage/blocked-content-types";
 
 const BUCKET = "lesson-media";
 
@@ -10,6 +11,9 @@ export async function uploadLessonFile(
   lessonId: string,
   file: File
 ): Promise<{ url: string; storagePath: string; contentType: string; sizeBytes: number }> {
+  // The storage policy refuses these too; checking first gives a clear message.
+  if (isBlockedContentType(file.type)) throw new Error(BLOCKED_CONTENT_TYPE_MESSAGE);
+
   const supabase = createClient();
   const path = `${lessonId}/${Date.now()}-${sanitizeFilename(file.name)}`;
 

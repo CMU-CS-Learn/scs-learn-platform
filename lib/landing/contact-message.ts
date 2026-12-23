@@ -16,7 +16,7 @@ const MIN_FILL_MS = 3000;
 
 /**
  * About-page "Get in touch". Stores the message in contact_messages (see
- * supabase/migrations/add-contact-messages.sql). Two quiet spam checks: a
+ * supabase/migrations/20261219170618_add_contact_messages.sql). Two quiet spam checks: a
  * hidden "website" field that people never see but bots fill in, and a
  * minimum time between the form rendering and the submit. Either one trips
  * a fake success, so a bot learns nothing.

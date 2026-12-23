@@ -5,11 +5,13 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Loader2, Plus } from "lucide-react";
 import CourseCard from "@/components/instructor/CourseCard";
 import { createCourse, deleteCourse } from "@/lib/instructor/data/courses";
-import { getDriveFolderCoursePreview, getDriveShareEmail } from "@/lib/instructor/data/google-drive";
-import { runDriveImportOrganize } from "@/lib/instructor/data/google-drive-organize";
+import { getDriveShareEmail, previewImport, runCourseImport, type ImportPreview } from "@/lib/instructor/data/course-import";
 import { getGoogleOAuthConnectionStatus } from "@/lib/instructor/data/google-oauth";
 import { getCogniterraEnvDefaults } from "@/lib/instructor/data/cogniterra";
+import type { ImportResult } from "@/lib/ingest/run";
+import { programmingSummary, unitCheckSummary } from "@/components/instructor/import-summary";
 import CogniterraSetupFields from "@/components/instructor/CogniterraSetupFields";
+import SourceLinksField, { SourceSummary, mayBeDriveImport } from "@/components/instructor/SourceLinksField";
 import type { InstructorCourseListItem } from "@/lib/instructor/mock-data";
 
 type CreateStatus = "input" | "scanning" | "confirm" | "creating" | "importing";
@@ -21,19 +23,19 @@ function CreateCourseModal({
   onClose: () => void;
   onCreated: (
     code: string,
-    importResult?: { unitIds: string[]; lessonIds: string[]; youtubePlaylistWarning?: string | null }
+    importResult?: Pick<ImportResult, "unitIds" | "lessonIds" | "youtubePlaylistWarning" | "programming" | "unitChecks" | "transcriptWarnings">
   ) => void;
 }) {
-  const [folderUrl, setFolderUrl] = useState("");
+  const [sourceLinks, setSourceLinks] = useState<string[]>([""]);
+  const hasLink = sourceLinks.some((l) => l.trim());
   const [playlistUrl, setPlaylistUrl] = useState("");
+  const [transcriptsUrl, setTranscriptsUrl] = useState("");
   const [error, setError] = useState("");
   const [status, setStatus] = useState<CreateStatus>("input");
-  const [preview, setPreview] = useState<{
-    code: string;
-    title: string;
-    folderName: string;
-    fileCount: number;
-  } | null>(null);
+  const [preview, setPreview] = useState<ImportPreview | null>(null);
+  // Suggested from the source's name, editable before creating.
+  const [code, setCode] = useState("");
+  const [title, setTitle] = useState("");
   const [shareEmail, setShareEmail] = useState<string | null>(null);
   const [googleConnected, setGoogleConnected] = useState<boolean | null>(null);
   const [cogniterraCourseId, setCogniterraCourseId] = useState("");
@@ -58,11 +60,13 @@ function CreateCourseModal({
     startTransition(async () => {
       setStatus("scanning");
       try {
-        const result = await getDriveFolderCoursePreview(folderUrl.trim());
+        const result = await previewImport(sourceLinks);
         setPreview(result);
+        setCode(result.suggestedCode);
+        setTitle(result.suggestedTitle);
         setStatus("confirm");
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Couldn't scan that folder.");
+        setError(err instanceof Error ? err.message : "Couldn't read that link.");
         setStatus("input");
       }
     });
@@ -74,7 +78,7 @@ function CreateCourseModal({
     startTransition(async () => {
       try {
         setStatus("creating");
-        const result = await createCourse({ code: preview.code, title: preview.title });
+        const result = await createCourse({ code: code.trim(), title: title.trim() });
 
         setStatus("importing");
         try {
@@ -83,26 +87,24 @@ function CreateCourseModal({
             cogniterraConsumerKey.trim() &&
             cogniterraSharedSecret.trim();
 
-          const importResult = await runDriveImportOrganize(
-            result.code,
-            folderUrl.trim(),
-            playlistUrl.trim() || undefined,
-            {
-              cogniterra: shouldSaveCogniterra
-                ? {
-                    cogniterraCourseId: cogniterraCourseId.trim(),
-                    consumerKey: cogniterraConsumerKey.trim(),
-                    sharedSecret: cogniterraSharedSecret.trim(),
-                  }
-                : undefined,
-            }
-          );
+          const importResult = await runCourseImport(result.code, {
+            sourceLinks,
+            youtubeUrl: playlistUrl,
+            transcriptsUrl,
+            cogniterra: shouldSaveCogniterra
+              ? {
+                  cogniterraCourseId: cogniterraCourseId.trim(),
+                  consumerKey: cogniterraConsumerKey.trim(),
+                  sharedSecret: cogniterraSharedSecret.trim(),
+                }
+              : undefined,
+          });
           onCreated(result.code, importResult);
         } catch (importErr) {
           const message =
-            importErr instanceof Error ? importErr.message : "Drive import failed.";
+            importErr instanceof Error ? importErr.message : "Import failed.";
           window.alert(
-            `Courseware "${result.code}" was created, but the Drive import failed: ${message}. You can retry from the courseware editor.`
+            `Courseware "${result.code}" was created, but the import failed: ${message}. You can retry from the courseware editor.`
           );
           onCreated(result.code);
         }
@@ -132,7 +134,7 @@ function CreateCourseModal({
         {status === "importing" ? (
           <div className="flex flex-col items-center gap-2 text-sm text-gray-500 py-10">
             <Loader2 size={20} className="animate-spin" />
-            Importing from Google Drive — this can take a bit for larger folders...
+            Importing course materials — this can take a while for larger courses...
           </div>
         ) : status === "creating" ? (
           <div className="flex flex-col items-center gap-2 text-sm text-gray-500 py-10">
@@ -142,18 +144,47 @@ function CreateCourseModal({
         ) : status === "confirm" && preview ? (
           <>
             <p className="text-sm text-gray-600 mb-4">
-              Courseware code and title are read from the Drive folder name.
+              Found <span className="font-bold">{preview.fileCount}</span>{" "}
+              {preview.fileCount === 1 ? "file" : "files"}
+              {preview.sources.length === 1 ? (
+                <>
+                  {" "}in <span className="font-bold">{preview.sources[0]!.title}</span>
+                </>
+              ) : null}
+              . Check the courseware code and title, then create.
             </p>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm mb-4">
-              <dt className="font-bold text-gray-500">Folder</dt>
-              <dd>{preview.folderName}</dd>
-              <dt className="font-bold text-gray-500">Courseware code</dt>
-              <dd className="font-mono">{preview.code}</dd>
-              <dt className="font-bold text-gray-500">Title</dt>
-              <dd>{preview.title}</dd>
-              <dt className="font-bold text-gray-500">Files found</dt>
-              <dd>{preview.fileCount}</dd>
-            </dl>
+            <SourceSummary sources={preview.sources} />
+            {preview.warnings.length > 0 && (
+              <ul className="text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-md px-3 py-2 mb-4 list-disc pl-6">
+                {preview.warnings.map((warning) => (
+                  <li key={warning}>{warning}</li>
+                ))}
+              </ul>
+            )}
+            <div className="flex flex-col gap-3 mb-4">
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-bold text-gray-600">Courseware code</span>
+                <input
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  placeholder="e.g. 15-451"
+                  className="text-sm font-mono border border-gray-200 rounded px-3 py-2 outline-none focus:border-iron-gray"
+                />
+                <span className="text-xs text-gray-500">
+                  Letters, numbers, dots and dashes; it appears in links. For a cross-listed course, use one
+                  number here.
+                </span>
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-bold text-gray-600">Title</span>
+                <input
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="e.g. Algorithm Design and Analysis"
+                  className="text-sm border border-gray-200 rounded px-3 py-2 outline-none focus:border-iron-gray"
+                />
+              </label>
+            </div>
             {error && <p className="text-sm text-red-600 mb-3" role="alert">{error}</p>}
             <div className="flex justify-end gap-2">
               <button
@@ -171,7 +202,7 @@ function CreateCourseModal({
               <button
                 type="button"
                 onClick={submit}
-                disabled={preview.fileCount === 0}
+                disabled={preview.fileCount === 0 || !code.trim() || !title.trim()}
                 className="text-sm font-bold bg-black text-white px-4 py-2 rounded btn-fill-iron-gray disabled:opacity-40"
               >
                 Create & import
@@ -181,24 +212,13 @@ function CreateCourseModal({
         ) : (
           <>
             <p className="text-sm text-gray-500 mb-4">
-              Paste a link to your courseware&apos;s Google Drive folder. The courseware code and title are
-              taken from the folder name (for example, &ldquo;02-251 Introduction to
-              Bioinformatics&rdquo;).
+              Paste links to where your courseware&apos;s materials live: Google Drive folders, GitHub
+              repositories, course websites, or any mix. AI reads every file and builds the units, lessons
+              and quizzes. You&apos;ll confirm the courseware code and title next.
             </p>
 
             <div className="flex flex-col gap-3 mb-4">
-              <label className="flex flex-col gap-1">
-                <span className="text-xs font-bold text-gray-600">Google Drive folder</span>
-                <input
-                  autoFocus
-                  type="url"
-                  value={folderUrl}
-                  onChange={(e) => setFolderUrl(e.target.value)}
-                  placeholder="https://drive.google.com/drive/folders/..."
-                  disabled={status === "scanning"}
-                  className="text-sm border border-gray-200 rounded px-3 py-2 outline-none focus:border-iron-gray disabled:opacity-60"
-                />
-              </label>
+              <SourceLinksField links={sourceLinks} onChange={setSourceLinks} disabled={status === "scanning"} autoFocus />
 
               <label className="flex flex-col gap-1">
                 <span className="text-xs font-bold text-gray-600">
@@ -213,10 +233,29 @@ function CreateCourseModal({
                   className="text-sm border border-gray-200 rounded px-3 py-2 outline-none focus:border-iron-gray disabled:opacity-60"
                 />
                 <span className="text-xs text-gray-500">
-                  If lectures live on YouTube instead of Drive, paste a playlist link here — or, if
+                  If lectures live on YouTube, paste a playlist link here — or, if
                   lectures are split across one playlist per unit, paste the channel link instead
                   and AI checks all of its playlists. Either way, it matches each video to the
                   lecture topic it belongs to.
+                </span>
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-bold text-gray-600">
+                  Lecture transcripts folder (optional)
+                </span>
+                <input
+                  type="url"
+                  value={transcriptsUrl}
+                  onChange={(e) => setTranscriptsUrl(e.target.value)}
+                  placeholder="https://drive.google.com/drive/folders/..."
+                  disabled={status === "scanning" || !playlistUrl.trim()}
+                  className="text-sm border border-gray-200 rounded px-3 py-2 outline-none focus:border-iron-gray disabled:opacity-60"
+                />
+                <span className="text-xs text-gray-500">
+                  A Drive folder of .srt or .vtt captions for the playlist&apos;s lectures. Each lecture is
+                  cut into short clips at its topic changes, with practice questions after each. Needs the
+                  playlist above.
                 </span>
               </label>
 
@@ -258,7 +297,7 @@ function CreateCourseModal({
                 </a>
               </p>
             )}
-            {googleConnected === false && (
+            {googleConnected === false && mayBeDriveImport(sourceLinks) && (
               <p className="text-xs text-gray-500 mb-4">
                 Without connecting, share the folder as &ldquo;Anyone with the link&rdquo;
                 {shareEmail && (
@@ -285,11 +324,11 @@ function CreateCourseModal({
               <button
                 type="button"
                 onClick={scanFolder}
-                disabled={!folderUrl.trim() || status === "scanning"}
+                disabled={!hasLink || status === "scanning"}
                 className="text-sm font-bold bg-black text-white px-4 py-2 rounded btn-fill-iron-gray disabled:opacity-40 inline-flex items-center gap-2"
               >
                 {status === "scanning" && <Loader2 size={14} className="animate-spin" />}
-                Scan folder
+                Scan
               </button>
             </div>
           </>
@@ -307,13 +346,15 @@ export default function CourseListSection({ courses: initialCourses }: { courses
 
   const handleCreated = (
     code: string,
-    importResult?: { unitIds: string[]; lessonIds: string[]; youtubePlaylistWarning?: string | null }
+    importResult?: Pick<ImportResult, "unitIds" | "lessonIds" | "youtubePlaylistWarning" | "programming" | "unitChecks" | "transcriptWarnings">
   ) => {
     setShowModal(false);
     if (importResult) {
-      const message = `Imported ${importResult.unitIds.length} unit${importResult.unitIds.length === 1 ? "" : "s"} and ${importResult.lessonIds.length} lesson${importResult.lessonIds.length === 1 ? "" : "s"} from Google Drive. Review titles and types before publishing.${
+      const message = `Imported ${importResult.unitIds.length} unit${importResult.unitIds.length === 1 ? "" : "s"} and ${importResult.lessonIds.length} lesson${importResult.lessonIds.length === 1 ? "" : "s"}. Review titles and types before publishing.${
         importResult.youtubePlaylistWarning ? `\n\nYouTube playlist: ${importResult.youtubePlaylistWarning}` : ""
-      }`;
+      }${
+        importResult.transcriptWarnings?.length ? `\n\nTranscripts:\n${importResult.transcriptWarnings.map((w) => `- ${w}`).join("\n")}` : ""
+      }${programmingSummary(importResult.programming)}${unitCheckSummary(importResult.unitChecks ?? [])}`;
       window.alert(message);
     }
     router.push(`/instructor/${code}/edit`);
@@ -356,7 +397,7 @@ export default function CourseListSection({ courses: initialCourses }: { courses
           <Plus size={24} className="mx-auto mb-2 text-gray-500" />
           <p className="text-sm font-bold mb-1">Create your first courseware</p>
           <p className="text-xs text-gray-500">
-            Paste a Google Drive folder link. The courseware code and title come from the folder name.
+            Paste a Google Drive folder, GitHub repository, or course website link.
           </p>
         </button>
       ) : (

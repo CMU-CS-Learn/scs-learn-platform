@@ -216,6 +216,18 @@ select r from (values
   (_t('overwrite 101 lesson upload (outsider)',  'authenticated', :B, $q$update storage.objects set name = name where name = '00000000-0000-0000-0000-000000000301/a-upload.png' returning 1$q$, 'zero')),
   (_t('delete 101 lesson upload (outsider)',     'authenticated', :B, $q$delete from storage.objects where name = '00000000-0000-0000-0000-000000000301/a-upload.png' returning 1$q$, 'zero')),
 
+  -- Programming assignments: tables and course-private files are server-only.
+  (_t('read programming assignments as anon', 'anon', null, $q$select 1 from public.programming_assignments$q$, 'denied')),
+  (_t('read autograder artifacts as anon', 'anon', null, $q$select 1 from public.autograder_artifacts$q$, 'denied')),
+  (_t('read programming assignments as learner', 'authenticated', :L1, $q$select 1 from public.programming_assignments$q$, 'denied')),
+  (_t('read autograder artifacts as learner', 'authenticated', :L1, $q$select 1 from public.autograder_artifacts$q$, 'denied')),
+  (_t('read programming assignments as course owner', 'authenticated', :A, $q$select 1 from public.programming_assignments$q$, 'denied')),
+  (_t('read autograder artifacts as course owner', 'authenticated', :A, $q$select 1 from public.autograder_artifacts$q$, 'denied')),
+  (_t('upload to course-private as course owner', 'authenticated', :A, $q$insert into storage.objects (bucket_id, name) values ('course-private', '00000000-0000-0000-0000-000000000301/x.zip') returning 1$q$, 'denied')),
+  (_t('make a lesson a programming assignment', 'authenticated', :A, $q$update public.lessons set type = 'programming' where id = '00000000-0000-0000-0000-000000000301' returning 1$q$, 'rows')),
+  (_t('store a programming assignment', 'service_role', null, $q$insert into public.programming_assignments (course_id, title, source_ref) values ('00000000-0000-0000-0000-000000000101', 't', 'r') returning 1$q$, 'rows')),
+  (_t('read autograder artifacts', 'service_role', null, $q$select 1 from public.autograder_artifacts$q$, 'zero')),
+
   -- Service role (server code after its own checks) is unaffected.
   (_t('link an instructor',                      'service_role', null, $q$update public.instructors set name = name returning 1$q$, 'rows')),
   (_t('read LTI secrets',                        'service_role', null, $q$select 1 from public.lti_tools$q$, 'rows')),

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, FileText, CircleHelp, CheckCircle2, ExternalLink } from "lucide-react";
+import { ArrowLeft, FileText, CircleHelp, CheckCircle2, ExternalLink, FileCode2 } from "lucide-react";
 import type { StudentUnit, StudentLesson } from "@/lib/student/types";
 
 function LessonIcon({ type }: { type: StudentLesson["type"] }) {
@@ -10,6 +10,9 @@ function LessonIcon({ type }: { type: StudentLesson["type"] }) {
   }
   if (type === "external") {
     return <ExternalLink size={14} className="text-gray-500 shrink-0" role="img" aria-label="External activity" />;
+  }
+  if (type === "programming") {
+    return <FileCode2 size={14} className="text-gray-500 shrink-0" role="img" aria-label="Programming assignment" />;
   }
   return <FileText size={14} className="text-gray-500 shrink-0" role="img" aria-label="Lesson" />;
 }

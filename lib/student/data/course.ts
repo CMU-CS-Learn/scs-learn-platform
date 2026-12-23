@@ -1,6 +1,9 @@
 import "server-only";
 
+import { parseCheckpoints } from "@/lib/lesson/checkpoints";
 import { createClient } from "@/lib/supabase/server";
+import { createServiceClient } from "@/lib/supabase/service";
+import { STUDENT_VISIBLE_COLUMNS, toStudentView } from "@/lib/programming/student-view";
 import { getLaunchingUser } from "@/lib/lti/config";
 import { cogniterraLessonUrl } from "@/lib/cogniterra/client";
 import {
@@ -25,6 +28,7 @@ import type {
   StudentLessonBlock,
   StudentQuestion,
   AutolabStatus,
+  ProgrammingAssignmentStatus,
   LtiStatus,
   QuizSubmissionStatus,
   LessonType,
@@ -176,6 +180,24 @@ function toAutolabStatus(link: AutolabLinkRow, learnerId: string): AutolabStatus
   };
 }
 
+// Best-effort, like Autolab below. Read with the service role (the table has no
+// RLS policies) and only the columns a student may see - never grader files or
+// storage paths. Only pass lessons already confirmed to be published.
+async function fetchProgrammingByLessonId(lessonIds: string[]): Promise<Map<string, ProgrammingAssignmentStatus>> {
+  if (lessonIds.length === 0) return new Map();
+  try {
+    const { data, error } = await createServiceClient()
+      .from("programming_assignments")
+      .select(STUDENT_VISIBLE_COLUMNS)
+      .in("lesson_id", lessonIds);
+    if (error) throw new Error(error.message);
+    return new Map((data ?? []).map((row) => [row.lesson_id as string, toStudentView(row)]));
+  } catch (error) {
+    console.warn("Skipping programming assignments:", error);
+    return new Map();
+  }
+}
+
 // Autolab status is best-effort so an unavailable table does not prevent the
 // course page from loading.
 async function fetchAutolabStatusByLessonId(
@@ -227,6 +249,7 @@ type LearnerContext = {
   ltiByLessonId: Map<string, LtiStatus>;
   quizByLessonId: Map<string, QuizSubmissionStatus>;
   completedByLessonId: Map<string, string>;
+  programmingByLessonId: Map<string, ProgrammingAssignmentStatus>;
   /** Questions WITH answer keys by questionBlockKey(), for grading here on the server; stripped before they leave toLesson. */
   questionsByBlock: Map<string, StudentQuestion[]>;
 };
@@ -239,10 +262,12 @@ function toLesson(row: LessonRow, ctx: LearnerContext): StudentLesson {
       kind: block.kind,
       title: block.title,
       renderMode: block.render_mode,
-      bodyHtml: sanitizeLessonHtml(block.body_html),
+      // A video block keeps its checkpoints (JSON, not HTML) in body_html.
+      bodyHtml: block.kind === "video" ? null : sanitizeLessonHtml(block.body_html),
       renderedImageUrls: block.rendered_image_urls,
       pdfUrl: pdfUrlForBlock(block, row.attachments),
       videoUrl: block.video_url,
+      checkpoints: block.kind === "video" ? parseCheckpoints(block.body_html) : null,
       questions: block.question_group_id
         ? (ctx.questionsByBlock.get(questionBlockKey({ lessonId: row.id, groupId: block.question_group_id })) ?? [])
         : null,
@@ -266,6 +291,7 @@ function toLesson(row: LessonRow, ctx: LearnerContext): StudentLesson {
     blocks: blocks.map((block) => ({ ...block, questions: block.questions?.map(withoutAnswerKey) ?? null })),
     autolab: ctx.autolabByLessonId.get(row.id) ?? null,
     lti: ctx.ltiByLessonId.get(row.id) ?? null,
+    programming: ctx.programmingByLessonId.get(row.id) ?? null,
     quizSubmission: reconciled && {
       ...reconciled,
       correctAnswers: revealedAnswers(scoredQuestions, reconciled.scores, showReferenceAnswers),
@@ -387,13 +413,14 @@ export async function getStudentLesson(courseCode: string, lessonId: string, lea
   const lessonIds = [lesson.id];
   const quizBlocks = questionBlocks(lesson);
   const hasQuiz = lesson.type === "quiz" || quizBlocks.length > 0;
-  const [autolabByLessonId, ltiByLessonId, quizByLessonId, completedByLessonId, questionsByBlock] =
+  const [autolabByLessonId, ltiByLessonId, quizByLessonId, completedByLessonId, questionsByBlock, programmingByLessonId] =
     await Promise.all([
       fetchAutolabStatusByLessonId(lessonIds, learnerId),
       fetchLtiStatusByLessonId(lessonIds, learnerId),
       fetchQuizSubmissionsForLessons(hasQuiz ? lessonIds : [], learnerId),
       fetchLessonCompletionsForLessons(lessonIds, learnerId),
       loadQuestionsForBlocks(quizBlocks),
+      fetchProgrammingByLessonId(lessonIds),
     ]);
 
   return toLesson(lesson, {
@@ -402,5 +429,6 @@ export async function getStudentLesson(courseCode: string, lessonId: string, lea
     quizByLessonId,
     completedByLessonId,
     questionsByBlock,
+    programmingByLessonId,
   });
 }

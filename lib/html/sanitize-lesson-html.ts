@@ -2,13 +2,13 @@ import sanitizeHtml from "sanitize-html";
 
 /**
  * Lesson HTML (lessons.content_html, lesson_blocks.body_html) comes from the
- * tiptap editor, the Drive import and the AI organizer, and is rendered with
+ * tiptap editor and the course import, and is rendered with
  * dangerouslySetInnerHTML. Run it through here on the server before it
  * reaches any client component, so stored markup can't run script in a
  * viewer's browser, whoever wrote it.
  *
  * The allowlist covers what the editor (components/tiptap-templates/simple)
- * and the importers (lib/google/render-*.ts) emit: formatting, lists, task
+ * and the importers (lib/ingest/render.ts, rich-text.ts) emit: formatting, lists, task
  * lists, tables, images, links, code, math and video placeholders (data-*
  * attributes), and inline styles for alignment and highlight colors. Script,
  * event handlers, javascript: URLs, forms, embeds and <style> are removed.

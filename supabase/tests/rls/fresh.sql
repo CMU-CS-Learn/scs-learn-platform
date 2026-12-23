@@ -22,5 +22,9 @@ begin
   ) then
     raise exception 'Expected lesson-media to use the project size limit and no type list after migration replay';
   end if;
+
+  if not exists (select 1 from storage.buckets where id = 'course-private' and not public) then
+    raise exception 'Expected the private course-private bucket after migration replay';
+  end if;
 end;
 $$;

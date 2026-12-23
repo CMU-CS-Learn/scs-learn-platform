@@ -1,7 +1,8 @@
-export type LessonType = "lesson" | "quiz" | "external";
+export type LessonType = "lesson" | "quiz" | "external" | "programming";
 
 import type { QuestionChoices, QuestionType } from "@/lib/quiz/types";
 import type { QuestionVariant } from "@/lib/quiz/variants";
+import type { VideoCheckpoint } from "@/lib/lesson/checkpoints";
 
 export type StudentQuestion = {
   id: string;
@@ -29,6 +30,8 @@ export type StudentLessonBlock = {
   renderedImageUrls: string[] | null;
   pdfUrl: string | null;
   videoUrl: string | null;
+  /** Video blocks only: ungraded questions the video pauses for. */
+  checkpoints: VideoCheckpoint[] | null;
   questions: StudentQuestion[] | null;
 };
 
@@ -53,6 +56,29 @@ export type AutolabStatus = {
   score: number | null;
   noSubmission: boolean;
   syncedAt: string | null;
+};
+
+/**
+ * A programming assignment attached to a lesson (captured by the course
+ * import; see lib/programming/types.ts). Only what a student may see: no
+ * grader files, solutions or storage paths.
+ */
+export type ProgrammingAssignmentStatus = {
+  id: string;
+  title: string;
+  language: string | null;
+  submission: {
+    files: { path: string; required: boolean }[];
+    acceptedExtensions: string[];
+    maxBytes: number;
+    maxSubmissions: number | null;
+    isLinkSubmission: boolean;
+  };
+  points: number | null;
+  scoreCategories: { name: string; maxScore: number | null }[];
+  hasStarterFiles: boolean;
+  /** False until the grading engine exists: the submit box shows but doesn't send. */
+  acceptingSubmissions: boolean;
 };
 
 /** Saved in-app quiz attempt for the current learner. */
@@ -80,6 +106,7 @@ export type StudentLesson = {
   blocks: StudentLessonBlock[];
   autolab: AutolabStatus | null;
   lti: LtiStatus | null;
+  programming: ProgrammingAssignmentStatus | null;
   quizSubmission: QuizSubmissionStatus | null;
   /** Minimum score (%) required to mark this quiz complete; only applies to quizzes. */
   quizCompletionThreshold: number;

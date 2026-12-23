@@ -7,6 +7,7 @@ import type { StudentLesson, QuizSubmissionStatus } from "@/lib/student/types";
 import { markLessonComplete, unmarkLessonComplete } from "@/lib/student/data/lesson-progress";
 import QuizBlock from "@/components/student/QuizBlock";
 import AutogradedAssignmentCard from "@/components/student/AutogradedAssignmentCard";
+import ProgrammingLessonView from "@/components/student/ProgrammingLessonView";
 import ExternalActivity from "@/components/lti/ExternalActivity";
 import { handleTabListKeyDown } from "@/lib/a11y/tabs";
 
@@ -82,7 +83,8 @@ export default function StudentLessonViewer({
 }) {
   const questions = allQuestionsFromLesson(lesson);
   const isExternal = lesson.type === "external" || lesson.lti !== null;
-  const isAssessment = !isExternal && (lesson.type === "quiz" || questions.length > 0);
+  const isProgramming = lesson.type === "programming";
+  const isAssessment = !isExternal && !isProgramming && (lesson.type === "quiz" || questions.length > 0);
   const [completedAt, setCompletedAt] = useState(lesson.completedAt);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -158,6 +160,10 @@ export default function StudentLessonViewer({
     error,
     onToggle: handleToggleComplete,
   };
+
+  if (isProgramming && !isExternal) {
+    return <ProgrammingLessonView lesson={lesson} footer={<CompletionFooter {...completionProps} />} />;
+  }
 
   if (isExternal) {
     const showTabBar = externalTabs.length > 1;

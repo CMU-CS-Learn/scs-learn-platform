@@ -6,6 +6,7 @@ import {
   Circle,
   CircleHelp,
   ExternalLink,
+  FileCode2,
   FileText,
   Megaphone,
   Play,
@@ -26,6 +27,7 @@ function lessonHref(courseCode: string, lessonId: string) {
 function LessonIcon({ type }: { type: StudentLesson["type"] }) {
   if (type === "quiz") return <CircleHelp size={14} className="text-gray-500 shrink-0" />;
   if (type === "external") return <ExternalLink size={14} className="text-gray-500 shrink-0" />;
+  if (type === "programming") return <FileCode2 size={14} className="text-gray-500 shrink-0" />;
   return <FileText size={14} className="text-gray-500 shrink-0" />;
 }
 

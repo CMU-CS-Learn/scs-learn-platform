@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import Header from "./Header";
 import Footer from "./Footer";
-import { ArrowRight, MoreCoursesBand } from "./ui";
-import { COLOR_IMG, COURSES, COURSE_PAGES } from "./data";
+import { ArrowRight, ExtArrow, MoreCoursesBand } from "./ui";
+import { COLOR_IMG, COURSES, COURSE_PAGES, PLAYLISTS } from "./data";
 
 type C = (typeof COURSES)[number];
 
@@ -17,6 +17,21 @@ const PRE: [string, (c: C) => boolean][] = [
   ["Machine learning", (c) => /machine learning/i.test(c.before)],
   ["Software engineering", (c) => /software engineering/i.test(c.before)],
 ];
+// Search matches every word of the query against the course's number (with or without the hyphen), title,
+// instructors, department and description. Short words must match a whole word, so "ai" doesn't match "maintain".
+const ALIASES: Record<string, string> = { ml: "machine learning", nlp: "language", llm: "language model", python: "python" };
+const haystack = (c: C) => `${c.num} ${c.num.replace("-", "")} ${c.title} ${c.teacher} ${c.dept} ${c.desc} ${c.intro}`.toLowerCase();
+const matches = (c: C, q: string) => {
+  const hay = haystack(c);
+  return q
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((w) => {
+      const term = ALIASES[w] ?? w;
+      if (term.length > 3) return hay.includes(term);
+      return new RegExp(`\\b${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(hay);
+    });
+};
 const lvl = (c: C) => c.academic.replace("’", "'");
 const avail = (c: C) => (c.now ? "Available now" : "Premiering soon");
 const progLabel = (c: C) => `${c.academic} level`;
@@ -29,6 +44,19 @@ function Cover({ c }: { c: C }) {
         <span className="gph-num">{c.num}</span>
         <span className="gph-title">{c.title}</span>
         <span className="gph-by">{c.teacher}</span>
+      </div>
+    );
+  }
+  if (c.img.startsWith("/v5/tile-")) {
+    return (
+      <div className="gimgw gtile">
+        <img className="gcover" src={c.img} alt={`${c.num} ${c.title}, ${c.teacher}`} />
+        <div className="gtxt" aria-hidden="true">
+          <span className="gph-num">{c.num}</span>
+          <span className="gbar" />
+          <span className="gph-title">{c.title}</span>
+          <span className="gph-by">{c.teacher}</span>
+        </div>
       </div>
     );
   }
@@ -50,7 +78,7 @@ function Cover({ c }: { c: C }) {
   );
 }
 
-function CardBody({ c, link }: { c: C; link: boolean }) {
+function CardBody({ c, link }: { c: C; link: "page" | "youtube" | null }) {
   return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column", padding: "22px 24px 24px" }}>
       <p className="intro2">{c.intro}</p>
@@ -63,7 +91,15 @@ function CardBody({ c, link }: { c: C; link: boolean }) {
       </p>
       {link && (
         <span className="more" style={{ marginTop: "auto", paddingTop: 20, alignSelf: "flex-start" }}>
-          View Course <ArrowRight />
+          {link === "page" ? (
+            <>
+              View Course <ArrowRight />
+            </>
+          ) : (
+            <>
+              Watch on YouTube <ExtArrow />
+            </>
+          )}
         </span>
       )}
       {!c.now && <span style={{ marginTop: "auto", paddingTop: 20, fontSize: "var(--fs-small)", fontWeight: 700, color: "var(--iron)" }}>Coming {c.date}</span>}
@@ -71,20 +107,30 @@ function CardBody({ c, link }: { c: C; link: boolean }) {
   );
 }
 
+// A course with its own page links there; any other available course links to its lecture playlist on YouTube.
 function Card({ c }: { c: C }) {
   const href = COURSE_PAGES[c.num];
+  const playlist = c.now ? PLAYLISTS[c.num] : undefined;
   if (href) {
     return (
       <Link className="gcard glink reveal" href={href} aria-label={`${c.num} ${c.title}`}>
         <Cover c={c} />
-        <CardBody c={c} link />
+        <CardBody c={c} link="page" />
       </Link>
+    );
+  }
+  if (playlist) {
+    return (
+      <a className="gcard glink reveal" href={playlist} aria-label={`${c.num} ${c.title}: watch the lectures on YouTube`}>
+        <Cover c={c} />
+        <CardBody c={c} link="youtube" />
+      </a>
     );
   }
   return (
     <article className="gcard reveal">
       <Cover c={c} />
-      <CardBody c={c} link={false} />
+      <CardBody c={c} link={null} />
     </article>
   );
 }
@@ -120,7 +166,7 @@ export default function CatalogPage() {
   const list = useMemo(() => {
     const qq = q.trim().toLowerCase();
     const res = COURSES.filter((c) => {
-      if (qq && !`${c.title} ${c.num}`.toLowerCase().includes(qq)) return false;
+      if (qq && !matches(c, qq)) return false;
       if (levels.length && !levels.includes(lvl(c))) return false;
       if (prereqs.length && !PRE.some(([n, f]) => prereqs.includes(n) && f(c))) return false;
       if (avails.length && !avails.includes(avail(c))) return false;
@@ -167,7 +213,7 @@ export default function CatalogPage() {
                 <label htmlFor="q" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clipPath: "inset(50%)" }}>
                   Search courses
                 </label>
-                <input id="q" className="search2" type="search" placeholder="Course name or number" value={q} onChange={(e) => setQ(e.target.value)} />
+                <input id="q" className="search2" type="search" placeholder="Course, topic or instructor" value={q} onChange={(e) => setQ(e.target.value)} />
               </div>
               <button className="ftoggle" type="button" aria-expanded={fopen} aria-controls="fbody" onClick={() => setFopen(!fopen)}>
                 <span>Filters</span>

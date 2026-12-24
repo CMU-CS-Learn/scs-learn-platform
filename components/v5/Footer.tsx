@@ -36,9 +36,12 @@ const COLS: { title: string; links: L[] }[] = [
   },
 ];
 
+// The same legal links as the cmu.edu footer. University counsel (Dan Munsch, 12/21) said to use CMU's standard
+// Privacy Notice. Our own /privacy and /terms stay live for the YouTube API audit but cover only that app.
 const LEGAL: L[] = [
-  { label: "Privacy", href: "/privacy" },
-  { label: "Terms", href: "/terms" },
+  { label: "Privacy", href: "https://www.cmu.edu/legal/privacy-notice" },
+  { label: "Legal", href: "https://www.cmu.edu/legal" },
+  { label: "Report an accessibility barrier", href: "https://rainier.accessiblelearning.com/s-CMU/Feedback.aspx?TID=2OZKVmkBkGikuPoGBST1ciVMcWKHwaTjhawfBSDPJQA" },
 ];
 
 function FLink({ href, className, children }: { href: string; className: string; children: React.ReactNode }) {
@@ -102,9 +105,9 @@ export default function Footer() {
             </div>
             <div className="f6legal">
               {LEGAL.map((l) => (
-                <Link key={l.label} className="f6in" href={l.href}>
+                <FLink key={l.label} className="f6in" href={l.href}>
                   {l.label}
-                </Link>
+                </FLink>
               ))}
               <span>© {new Date().getFullYear()} Carnegie Mellon University</span>
             </div>

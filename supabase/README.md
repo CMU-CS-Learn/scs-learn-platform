@@ -21,7 +21,7 @@ operation through the maintainer's privileged database access.
 
 From the repository root, run the RLS harness with a Supabase CLI and
 `initdb`, `pg_ctl` and `psql` on PATH. PostgreSQL 17 matches the local stack
-configuration. The server also needs the pgvector extension, because
+configuration. The server also needs pgvector 0.8 or newer, because
 `20261126014818_add_lesson_embeddings.sql` creates `vector` (for example
 Homebrew's `pgvector`, or run the harness inside the `pgvector/pgvector:pg17`
 image as the `postgres` user).
@@ -124,6 +124,24 @@ psql "$LOCAL_DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/seeds/dummy-courses.sql
    authorizing edits. Re-snapshot history and confirm the baseline appears
    once and later versions are still pending. On a database with the legacy
    schema, use this adoption procedure before running the deployment chain.
+
+### AI tutor migrations already on production
+
+The tutor SQL reached production before it joined this chain:
+
+- `20261220081412_add_tutor_sync.sql` is already recorded there. Keep that exact
+  version.
+- `20261216000000_add_ai_tutor.sql` was run by hand and is not recorded. **Never
+  let it run there again:** it drops and recreates `lesson_embeddings`, which
+  erases the stored lecture content. After confirming its tables match and
+  taking a backup, record it with `migration repair --status applied
+  20261216000000` before any `db push`.
+
+Production then has recorded versions newer than some pending files, so its
+first `db push` needs `--include-all`. Run it with `--dry-run` first and stop if
+the list contains either tutor migration. The tutor's `pg_cron` schedule is
+deliberately not a migration: it calls the production app, so other
+environments must not run it.
 
 See the [Supabase CLI migration reference](https://supabase.com/docs/reference/cli/supabase-migration-list).
 

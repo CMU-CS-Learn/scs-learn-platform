@@ -76,10 +76,10 @@ export const TEAM: { name: string; role: string; img: string }[] = [
   { name: "Adam Zhu", role: "Software Engineer", img: "/v5/team-adam.jpg" },
   { name: "Justin Wang", role: "YouTube Growth Strategist", img: "/v5/team-justin.jpg" },
   { name: "Daisy Zeng", role: "QA Manager and Automation Engineer", img: "/v5/team-carnegie.jpg" },
-  { name: "Noveen Fatima", role: "QA Engineer", img: "/v5/team-carnegie.jpg" },
-  { name: "Vivian Min", role: "QA Engineer", img: "/v5/team-carnegie.jpg" },
+  { name: "Noveen Fatima", role: "QA Engineer", img: "/v5/team-noveen.jpg" },
+  { name: "Vivian Min", role: "QA Engineer", img: "/v5/team-vivian.jpg" },
   { name: "Waniya Mustafa", role: "QA Engineer", img: "/v5/team-carnegie.jpg" },
-  { name: "Sanjana Ramesh", role: "QA Engineer", img: "/v5/team-carnegie.jpg" },
+  { name: "Sanjana Ramesh", role: "QA Engineer", img: "/v5/team-sanjana.jpg" },
 ];
 
 // "Special thanks" under the team grid: people who helped but aren't on the current team. Text only, no photos.

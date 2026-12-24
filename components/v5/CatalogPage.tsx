@@ -47,6 +47,19 @@ function Cover({ c }: { c: C }) {
       </div>
     );
   }
+  if (c.img.startsWith("/v5/tile-")) {
+    return (
+      <div className="gimgw gtile">
+        <img className="gcover" src={c.img} alt={`${c.num} ${c.title}, ${c.teacher}`} />
+        <div className="gtxt" aria-hidden="true">
+          <span className="gph-num">{c.num}</span>
+          <span className="gbar" />
+          <span className="gph-title">{c.title}</span>
+          <span className="gph-by">{c.teacher}</span>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="gimgw">
       <img className="gcover" src={c.img} alt={`${c.num} ${c.title}, ${c.teacher}`} />

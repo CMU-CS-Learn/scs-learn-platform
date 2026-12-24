@@ -1248,3 +1248,11 @@
 :where(.p-support) .sup-work ol,:where(.p-support) .sup-cards{grid-template-columns:minmax(0,1fr)}
 :where(.p-support) .sup-card{padding:28px 24px}
 }
+
+/* Catalog: text-free tiles from cs.cmu.edu/learn get the course text laid over a dark wash at the lower left,
+   so it stays readable where a tile's portraits reach the left half. */
+:where(.p-catalog) .gtile::after{content:"";position:absolute;inset:0;background:linear-gradient(20deg,rgba(0,0,0,.82) 0%,rgba(0,0,0,.55) 38%,rgba(0,0,0,0) 62%);pointer-events:none}
+:where(.p-catalog) .gtile .gtxt{z-index:1;right:40%}
+/* Text-only covers (no tile yet) use the same title size as the covers with photos. */
+:where(.p-catalog) .gph{container-type:inline-size}
+:where(.p-catalog) .gph .gph-title{font-size:clamp(16px,4.8cqw,var(--fs-h3))}

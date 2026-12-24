@@ -46,6 +46,18 @@ export const COLOR_IMG: Record<string, string> = { "15-110": "/v5/card-15110-col
 /** Courses with a detail page on the site so far. */
 export const COURSE_PAGES: Record<string, string> = { "15-110": "/courses/15-110" };
 
+/** Lecture playlist on YouTube for every course that is available now (same links as cs.cmu.edu/learn). */
+export const PLAYLISTS: Record<string, string> = {
+  "10-605": "https://www.youtube.com/playlist?list=PLOz411Ejgqdw",
+  "11-768": "https://www.youtube.com/playlist?list=PLf0BEPn2BGr0",
+  "15-110": "https://www.youtube.com/playlist?list=PLB27aM0tkAQs",
+  "15-442": "https://www.youtube.com/playlist?list=PLSH_5v_OOfP8",
+  "17-214": "https://www.youtube.com/playlist?list=PLBDTyW_Uan_k",
+  "17-445": "https://www.youtube.com/playlist?list=PLDOc_XHH9ABE",
+  "17-635": "https://www.youtube.com/playlist?list=PLBXWgYnejeLU",
+  "17-643": "https://www.youtube.com/playlist?list=PLBAcFaUDLxMA",
+};
+
 export const COURSES: (Course & { intro: string })[] = ROWS.map((r) => ({
   num: r[0],
   title: r[1],

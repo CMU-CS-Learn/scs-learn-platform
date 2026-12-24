@@ -1185,3 +1185,34 @@
   :where(.p-about) .ahow{padding-top:72px}
   :where(.p-about) .ahow ol{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){:where(.p-about) .pcur{animation:none}}
+
+/* Course page: watch and early-access buttons side by side; "Courses like this" cards link to their playlists */
+:where(.p-course) .vxbtns{margin-top:36px;display:flex;flex-wrap:wrap;gap:12px}
+:where(.p-course) .vxbtns .btn-red{margin-top:0}
+:where(.p-course) a.mini{color:inherit;text-decoration:none}
+:where(.p-course) a.mini:focus-visible{outline:3px solid var(--cmu-red);outline-offset:3px}
+
+/* Narrow phones: scale the logo pair down so the logo, site title and menu button fit in one row (no clipped menu, no sideways scroll). */
+@media (max-width:400px){
+:where(.c-header) .wrap.hrow{padding-left:16px;padding-right:16px;gap:10px}
+:where(.c-header) .hlogo{width:186px}
+:where(.c-header) .hlogo .hfull{height:52px}
+:where(.c-header) .hlogo .hskinny{top:3px;height:32px}
+:where(.c-header) .hsite{font-size:16px}
+}
+@media (max-width:350px){
+:where(.c-header) .wrap.hrow{gap:8px}
+:where(.c-header) .hlogo{width:157px}
+:where(.c-header) .hlogo .hfull{height:44px}
+:where(.c-header) .hlogo .hskinny{top:5.5px;height:27px}
+:where(.c-header) .hsite{font-size:15px}
+}
+
+/* Catalog: the cover text over a photo scales with the card (like the text baked into the other covers), so narrow phones don't split words. */
+:where(.p-catalog) .gimgw{container-type:inline-size}
+:where(.p-catalog) .gtxt .gph-title{font-size:clamp(16px,4.8cqw,var(--fs-h3));overflow-wrap:normal;word-break:normal;hyphens:manual}
+
+/* Home: on phones a course card in the lecture carousel never runs wider than the screen. */
+@media (max-width:600px){
+:where(.p-home) .h41 .cover img{width:min(82vw,calc(min(280px,calc(var(--vp) * .3)) * 1.79));height:auto;aspect-ratio:640 / 358}
+}

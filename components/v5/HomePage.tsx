@@ -1,18 +1,11 @@
-import Link from "next/link";
 import Header from "./Header";
 import Footer from "./Footer";
 import SupportSection from "./SupportSection";
 import EarlyAccess from "./EarlyAccess";
-import { BtnRed } from "./ui";
+import HeroVideo from "./HeroVideo";
+import LectureStrip from "./LectureStrip";
+import { BtnRed, BtnSecondary } from "./ui";
 import { EXTERNAL, ROUTES, SCS_LEARN_YOUTUBE_URL } from "./links";
-
-const COVERS = [
-  { src: "/v5/cov-10605.jpg", label: "10-605 Machine Learning with Large Datasets, William Cohen. Browse the course catalog", href: ROUTES.courses },
-  { src: "/v5/cov-15110.jpg", label: "15-110 Principles of Computing, Franceska Xhakaj. View course", href: ROUTES.course15110 },
-  { src: "/v5/cov-17214.jpg", label: "17-214 Principles of Software Construction, Hammad Ahmad. Browse the course catalog", href: ROUTES.courses },
-  { src: "/v5/cov-17635.jpg", label: "17-635 Software Architectures, Swarnalatha Ashok and Scott Pavetti. Browse the course catalog", href: ROUTES.courses },
-  { src: "/v5/cov-17643.jpg", label: "17-643 Quality Management, Jeffrey Gennari and Christopher Timperley. Browse the course catalog", href: ROUTES.courses },
-];
 
 // Archived until we have real learner stories: these placeholders are not real people.
 // Set SHOW_STORIES to true (with real quotes) to bring the section back.
@@ -27,10 +20,10 @@ const STORIES = [
 ];
 
 const READY = [
-  { href: EXTERNAL.scsResearch, img: "/v5/rfm-research.jpg", t: "Explore research at the Griffin School", d: "Our faculty lead labs in AI, robotics, systems and more." },
-  { href: EXTERNAL.cmuOnline, img: "/v5/rfm-credential.jpg", t: "Earn a CMU credential", d: "Go deeper with graded work and an official credential through CMU Online." },
-  { href: EXTERNAL.scsExecEd, img: "/v5/rfm-train.jpg", t: "Train your organization", d: "Bring CMU computer science to your team with SCS Executive Education." },
-  { href: EXTERNAL.scsEducation, img: "/v5/rfm-campus.jpg", t: "Study on campus", d: "Join the Griffin School of Computer Science as a full-time student in Pittsburgh." },
+  { href: EXTERNAL.scsResearch, img: "/v5/rfm-research.jpg", t: "Explore research at the Griffin School", d: "Our faculty lead labs in AI, robotics, systems and more" },
+  { href: EXTERNAL.cmuOnline, img: "/v5/rfm-credential.jpg", t: "Earn a CMU credential", d: "Go deeper with graded work and an official credential through CMU Online" },
+  { href: EXTERNAL.scsExecEd, img: "/v5/rfm-train.jpg", t: "Train your organization", d: "Bring CMU computer science to your team with SCS Executive Education" },
+  { href: EXTERNAL.scsEducation, img: "/v5/rfm-campus.jpg", t: "Study on campus", d: "Join the Griffin School of Computer Science as a full-time student in Pittsburgh" },
 ];
 
 const TL = [
@@ -43,7 +36,6 @@ const TL = [
 const h1Style = { margin: 0, fontFamily: "var(--font-serif)", fontWeight: 700, fontSize: "var(--fs-h1)", lineHeight: 1.08 } as const;
 
 export default function HomePage() {
-  const covers = [...COVERS.map((c) => ({ ...c, dup: false })), ...COVERS.map((c) => ({ ...c, dup: true }))];
   const stories = [...STORIES.map((s) => ({ ...s, dup: false })), ...STORIES.map((s) => ({ ...s, dup: true }))];
 
   return (
@@ -51,24 +43,19 @@ export default function HomePage() {
       <div className="v41" style={{ fontFamily: "var(--font-sans)", color: "var(--black)", background: "var(--white)" }}>
         <Header active="home" />
         <main id="main-content">
-          <section id="early-access" className="h41" aria-labelledby="h41-title">
-            <div className="h41-top">
-              <p className="h41-brand rise">CS Learn</p>
-              <h1 id="h41-title" className="rise d1">
-                Carnegie Mellon computer science courseware, free for everyone.
+          <section id="early-access" className="h54" aria-labelledby="hero-title">
+            <HeroVideo />
+            <div className="hov" aria-hidden="true" />
+            <div className="wrap hin">
+              <h1 id="hero-title" className="ht rise">
+                CS Learn
               </h1>
+              <p className="hs rise d1">Carnegie Mellon computer science courseware, free for everyone.</p>
               <EarlyAccess />
             </div>
-            <div className="marquee" aria-label="Lectures, scrolling slowly. Hover to pause.">
-              <div className="track">
-                {covers.map((c, i) => (
-                  <Link key={i} className="cover" href={c.href} aria-label={c.label} aria-hidden={c.dup || undefined} tabIndex={c.dup ? -1 : 0}>
-                    <img src={c.src} alt="" />
-                  </Link>
-                ))}
-              </div>
-            </div>
           </section>
+
+          <LectureStrip />
 
           <section className="frame" aria-labelledby="yt-h">
             <div className="fphoto">
@@ -82,7 +69,7 @@ export default function HomePage() {
                 <p className="yr y2">Recorded in CMU classrooms, right down to the questions students ask and the answers professors give. Anyone can watch, for free.</p>
                 <div className="ctas yr y3">
                   <BtnRed href={SCS_LEARN_YOUTUBE_URL}>Watch on YouTube</BtnRed>
-                  <BtnRed href={ROUTES.courses}>View all courses</BtnRed>
+                  <BtnSecondary href={ROUTES.courses}>View all courses</BtnSecondary>
                 </div>
               </div>
             </div>
@@ -160,9 +147,11 @@ export default function HomePage() {
                     <div className="mc-img">
                       <img src={r.img} alt="" />
                     </div>
-                    <h3 className="mc-t">{r.t}</h3>
-                    <span className="mc-bar" aria-hidden="true" />
-                    <p className="mc-d">{r.d}</p>
+                    <div className="mc-b">
+                      <h3 className="mc-t">{r.t}</h3>
+                      <span className="mc-bar" aria-hidden="true" />
+                      <p className="mc-d">{r.d}</p>
+                    </div>
                   </a>
                 ))}
               </div>

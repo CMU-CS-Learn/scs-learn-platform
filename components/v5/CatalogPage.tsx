@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import Header from "./Header";
 import Footer from "./Footer";
-import { ArrowRight, ExtArrow, MoreCoursesBand } from "./ui";
+import { ArrowRight, ArrowUpRight, MoreCoursesBand } from "./ui";
 import { COLOR_IMG, COURSES, COURSE_PAGES, PLAYLISTS } from "./data";
 
 type C = (typeof COURSES)[number];
@@ -42,45 +42,31 @@ function Cover({ c }: { c: C }) {
     return (
       <div className="gph" role="img" aria-label={`${c.num} ${c.title}, ${c.teacher}`}>
         <span className="gph-num">{c.num}</span>
+        <span className="gbar" />
         <span className="gph-title">{c.title}</span>
         <span className="gph-by">{c.teacher}</span>
       </div>
     );
   }
-  if (c.img.startsWith("/v5/tile-")) {
-    return (
-      <div className="gimgw gtile">
-        <img className="gcover" src={c.img} alt={`${c.num} ${c.title}, ${c.teacher}`} />
-        <div className="gtxt" aria-hidden="true">
-          <span className="gph-num">{c.num}</span>
-          <span className="gbar" />
-          <span className="gph-title">{c.title}</span>
-          <span className="gph-by">{c.teacher}</span>
-        </div>
-      </div>
-    );
-  }
+  // Tiles and the two-instructor covers need a little more help to keep the text readable.
+  const tone = c.img.startsWith("/v5/tile-") || c.num === "17-635" ? " gtile" : c.num === "17-643" ? " gnar" : "";
   return (
-    <div className="gimgw">
+    <div className={`gimgw${tone}`}>
       <img className="gcover" src={c.img} alt={`${c.num} ${c.title}, ${c.teacher}`} />
-      {color && (
-        <>
-          <img className="gcolor" src={color} alt="" />
-          <div className="gtxt" aria-hidden="true">
-            <span className="gph-num">{c.num}</span>
-            <span className="gbar" />
-            <span className="gph-title">{c.title}</span>
-            <span className="gph-by">{c.teacher}</span>
-          </div>
-        </>
-      )}
+      {color && <img className="gcolor" src={color} alt="" loading="lazy" />}
+      <div className="gtxt" aria-hidden="true">
+        <span className="gph-num">{c.num}</span>
+        <span className="gbar" />
+        <span className="gph-title">{c.title}</span>
+        <span className="gph-by">{c.teacher}</span>
+      </div>
     </div>
   );
 }
 
 function CardBody({ c, link }: { c: C; link: "page" | "youtube" | null }) {
   return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column", padding: "22px 24px 24px" }}>
+    <div style={{ flex: 1, display: "flex", flexDirection: "column", padding: "22px 24px 22px" }}>
       <p className="intro2">{c.intro}</p>
       <div style={{ marginTop: 16, display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
         <span className="chip">{progLabel(c)}</span>
@@ -90,19 +76,14 @@ function CardBody({ c, link }: { c: C; link: "page" | "youtube" | null }) {
         {c.before}
       </p>
       {link && (
-        <span className="more" style={{ marginTop: "auto", paddingTop: 20, alignSelf: "flex-start" }}>
-          {link === "page" ? (
-            <>
-              View Course <ArrowRight />
-            </>
-          ) : (
-            <>
-              Watch on YouTube <ExtArrow />
-            </>
-          )}
+        <span className="cfoot">
+          <span>{link === "page" ? "View course" : "Watch on YouTube"}</span>
+          <span className="garr" aria-hidden="true">
+            <ArrowUpRight />
+          </span>
         </span>
       )}
-      {!c.now && <span style={{ marginTop: "auto", paddingTop: 20, fontSize: "var(--fs-small)", fontWeight: 700, color: "var(--iron)" }}>Coming {c.date}</span>}
+      {!c.now && <span className="csoon">Coming {c.date}</span>}
     </div>
   );
 }
@@ -113,7 +94,7 @@ function Card({ c }: { c: C }) {
   const playlist = c.now ? PLAYLISTS[c.num] : undefined;
   if (href) {
     return (
-      <Link className="gcard glink reveal" href={href} aria-label={`${c.num} ${c.title}`}>
+      <Link className="gcard glink" href={href} aria-label={`${c.num} ${c.title}`}>
         <Cover c={c} />
         <CardBody c={c} link="page" />
       </Link>
@@ -121,14 +102,14 @@ function Card({ c }: { c: C }) {
   }
   if (playlist) {
     return (
-      <a className="gcard glink reveal" href={playlist} aria-label={`${c.num} ${c.title}: watch the lectures on YouTube`}>
+      <a className="gcard glink" href={playlist} aria-label={`${c.num} ${c.title}: watch the lectures on YouTube`}>
         <Cover c={c} />
         <CardBody c={c} link="youtube" />
       </a>
     );
   }
   return (
-    <article className="gcard reveal">
+    <article className="gcard">
       <Cover c={c} />
       <CardBody c={c} link={null} />
     </article>
@@ -197,7 +178,7 @@ export default function CatalogPage() {
       <div style={{ fontFamily: "var(--font-sans)", color: "var(--black)", background: "var(--white)" }}>
         <Header active="courses" />
         <main id="main-content">
-          <section className="wrap" style={{ paddingTop: 56, paddingBottom: 40 }}>
+          <section className="wrap" style={{ paddingTop: "clamp(56px, 8vw, 88px)", paddingBottom: 40 }}>
             <h1 className="serif rise" style={{ margin: 0, fontSize: "var(--fs-h1)", fontWeight: 700, lineHeight: 1.1 }}>
               Find a course
             </h1>

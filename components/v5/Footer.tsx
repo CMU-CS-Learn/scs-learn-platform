@@ -2,9 +2,9 @@ import Link from "next/link";
 import { EXTERNAL, ROUTES, SCS_LEARN_YOUTUBE_URL } from "./links";
 
 /**
- * CS Learn's own platform footer, laid out like a courseware site's: the product and what it is,
- * its own links, then a band that credits the Griffin School as the parent and links out to it.
- * The Griffin School's footer belongs to cs.cmu.edu; this one doesn't copy it.
+ * CS Learn's own footer, one full screen: the product and its links on top; at the bottom one row with the
+ * official Griffin School logo on the left and the credit line, legal links and copyright on the right.
+ * No divider lines.
  */
 
 type L = { label: string; href: string };
@@ -31,7 +31,7 @@ const COLS: { title: string; links: L[] }[] = [
     links: [
       { label: "Give to CS Learn", href: ROUTES.give },
       { label: "Become a corporate sponsor", href: EXTERNAL.partnerships },
-      { label: "Our supporters", href: ROUTES.support },
+      { label: "Our supporters", href: `${ROUTES.support}#supporters` },
     ],
   },
 ];
@@ -68,9 +68,9 @@ export default function Footer() {
               </Link>
               <p className="f6desc">Free computer science courseware from Carnegie Mellon. Built by students for learners everywhere.</p>
               <a className="f6yt" href={SCS_LEARN_YOUTUBE_URL}>
-                <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true">
+                <svg width="28" height="20" viewBox="0 0 22 16" aria-hidden="true">
                   <rect width="22" height="16" rx="4" fill="currentColor" />
-                  <path d="M9 4.5v7l6-3.5z" fill="var(--black)" />
+                  <path d="M9 4.5v7l6-3.5z" fill="#fff" />
                 </svg>
                 <span>CS Learn on YouTube</span>
               </a>
@@ -91,25 +91,19 @@ export default function Footer() {
             ))}
           </div>
           <div className="f6bot">
-            <div className="f6parent">
-              <a className="f6mark" href={EXTERNAL.scs} aria-label="Carnegie Mellon University Kenneth C. Griffin School of Computer Science">
-                <img src="/scs-2026-primary-red-white.svg" alt="" />
-              </a>
-              <p>
-                CS Learn is an initiative of the{" "}
-                <a className="f6in" href={EXTERNAL.scs}>
-                  Kenneth C. Griffin School of Computer Science
-                </a>{" "}
-                at Carnegie Mellon University.
-              </p>
-            </div>
-            <div className="f6legal">
-              {LEGAL.map((l) => (
-                <FLink key={l.label} className="f6in" href={l.href}>
-                  {l.label}
-                </FLink>
-              ))}
-              <span>© {new Date().getFullYear()} Carnegie Mellon University</span>
+            <a className="f6mark" href={EXTERNAL.scs} aria-label="Carnegie Mellon University Kenneth C. Griffin School of Computer Science">
+              <img src="/v5/scs-horizontal-reverse.svg" alt="" />
+            </a>
+            <div className="f6fine">
+              <p className="f6init">CS Learn is an initiative of the Kenneth C. Griffin School of Computer Science at Carnegie Mellon University.</p>
+              <div className="f6legal">
+                {LEGAL.map((l) => (
+                  <FLink key={l.label} className="f6in" href={l.href}>
+                    {l.label}
+                  </FLink>
+                ))}
+                <span>© {new Date().getFullYear()} Carnegie Mellon University</span>
+              </div>
             </div>
           </div>
         </div>

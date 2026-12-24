@@ -71,10 +71,24 @@ export function BtnRed({ href, children, className = "", style, icon }: BtnRedPr
   );
 }
 
-/** "More courses are on the way" band above the footer on catalog and course pages. */
+/** Second choice next to a red button: outlined on dark, plain grey on light. Keeps one red button per section. */
+export function BtnSecondary({ href, children, onLight = false }: { href: string; children: ReactNode; onLight?: boolean }) {
+  const cls = onLight ? "btn-quiet" : "btn-sec";
+  return href.startsWith("/") && !href.startsWith("//") ? (
+    <Link className={cls} href={href}>
+      {children}
+    </Link>
+  ) : (
+    <a className={cls} href={href}>
+      {children}
+    </a>
+  );
+}
+
+/** "More courses are on the way": a full screen above the footer on catalog and course pages. */
 export function MoreCoursesBand() {
   return (
-    <section style={{ position: "relative", minHeight: 440, display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", color: "var(--white)", overflow: "hidden" }}>
+    <section style={{ position: "relative", minHeight: "var(--screen)", display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", color: "var(--white)", overflow: "hidden" }}>
       <img src="/v5/support-students.jpg" alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", objectPosition: "center 12%" }} />
       <div aria-hidden="true" style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.66)" }} />
       <div style={{ position: "relative", padding: "72px 24px" }}>

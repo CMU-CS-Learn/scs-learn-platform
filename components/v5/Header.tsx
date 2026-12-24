@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BtnRed } from "./ui";
 import { ROUTES } from "./links";
 import HeaderLogo from "./HeaderLogo";
@@ -10,17 +10,38 @@ type Active = "home" | "courses" | "about" | "support" | "none";
 
 export default function Header({ active }: { active: Active }) {
   const [open, setOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  // On the landing page CS Learn shows in the bar only after the big hero title has scrolled away.
+  const [named, setNamed] = useState(active !== "home");
+  const was = useRef(false);
   const home = active === "home";
+
+  useEffect(() => {
+    const onScroll = () => {
+      const y = window.scrollY;
+      was.current = was.current ? y > 8 : y > 24;
+      setScrolled(was.current);
+      const title = document.getElementById("hero-title");
+      setNamed(title ? title.getBoundingClientRect().bottom < 56 : true);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+    };
+  }, []);
 
   const eaHref = home ? "#early-access" : ROUTES.earlyAccess;
   const cur = (k: Active) => (active === k ? "page" : undefined);
 
   return (
     <div className="c-header" style={{ position: "sticky", top: 0, zIndex: 50 }}>
-      <header className="hd5">
+      <header className={`hd6 ${scrolled ? "is-s" : "is-top"}${named ? " has-n" : ""}`}>
         <div className="wrap hrow">
-          <HeaderLogo menuOpen={open} />
-          <Link className="hsite" href={ROUTES.home}>
+          <HeaderLogo />
+          <Link className="csn" href={ROUTES.home}>
             CS Learn
           </Link>
           <nav className="hnav" aria-label="Main">
@@ -31,7 +52,7 @@ export default function Header({ active }: { active: Active }) {
               <Link className={active === "about" ? "navlink is-hover" : "navlink"} href={ROUTES.about} aria-current={cur("about")}>
                 About
               </Link>
-              <Link className="hsup" href={ROUTES.support} aria-current={cur("support")}>
+              <Link className={active === "support" ? "navlink is-hover" : "navlink"} href={ROUTES.support} aria-current={cur("support")}>
                 Support CS Learn
               </Link>
             </div>

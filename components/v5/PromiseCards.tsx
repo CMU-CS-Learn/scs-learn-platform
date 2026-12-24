@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { PROMISE } from "./charter";
 import { COURSES } from "./data";
+import { ROUTES } from "./links";
+import { BtnRed } from "./ui";
 
 const FIELDS = ["biology", "medicine", "finance", "music", "law", "climate"];
 const LIVE = COURSES.filter((c) => c.now).length;
@@ -58,63 +60,55 @@ export default function PromiseCards() {
   const on = ((cur % FIELDS.length) + FIELDS.length) % FIELDS.length;
   const n = (v: number) => Math.round(v * p);
 
-  const figures: { big: React.ReactNode; cap: string }[] = [
-    { big: <span>$0</span>, cap: "to watch, practice and learn" },
-    {
-      big: (
-        <>
-          <span className="sr">{LIVE}</span>
-          <span aria-hidden="true">{n(LIVE)}</span>
-        </>
-      ),
-      cap: "Carnegie Mellon courses on YouTube now",
-    },
-    {
-      big: (
-        <>
-          <span className="sr">Biology, medicine, finance, music, law, climate.</span>
-          <span className="drum" aria-hidden="true">
-            <span className="din" style={{ transform: `translateZ(-49px) rotateX(${cur * 60}deg)` }}>
-              {FIELDS.map((name, i) => (
-                <span key={name} className={i === on ? "on" : ""} style={{ transform: `rotateX(${-i * 60}deg) translateZ(49px)` }}>
-                  {name}
-                </span>
-              ))}
-            </span>
+  // The figure on each card, in the same order as PROMISE.
+  const figures: Record<number, React.ReactNode> = {
+    0: <span>$0</span>,
+    1: (
+      <>
+        <span className="sr">{LIVE}</span>
+        <span aria-hidden="true">{n(LIVE)}</span>
+      </>
+    ),
+    2: (
+      <>
+        <span className="sr">Biology, medicine, finance, music, law, climate.</span>
+        <span className="drum" aria-hidden="true">
+          <span className="din" style={{ transform: `translateZ(-49px) rotateX(${cur * 60}deg)` }}>
+            {FIELDS.map((name, i) => (
+              <span key={name} className={i === on ? "on" : ""} style={{ transform: `rotateX(${-i * 60}deg) translateZ(49px)` }}>
+                {name}
+              </span>
+            ))}
           </span>
-        </>
-      ),
-      cap: "and wherever else computing reaches",
-    },
-    {
-      big: (
-        <>
-          <span className="sr">63%</span>
-          <span aria-hidden="true">{n(63)}%</span>
-        </>
-      ),
-      cap: "of our mailing list lives outside the U.S. and Canada",
-    },
-    {
-      big: (
-        <span className="pbuild">
-          build<span className="pcur" aria-hidden="true" />
         </span>
-      ),
-      cap: "hands-on lessons, in the works",
-    },
-  ];
+      </>
+    ),
+    3: (
+      <>
+        <span className="sr">63%</span>
+        <span aria-hidden="true">{n(63)}%</span>
+      </>
+    ),
+    4: (
+      <span className="pbuild">
+        build<span className="pcur" aria-hidden="true" />
+      </span>
+    ),
+  };
 
   return (
     <ol className="why5g pgrid" ref={ref}>
       {PROMISE.map((x, i) => (
         <li key={x.title} className="wc5">
-          <p className={i === 2 ? "wbig wrot" : "wbig"}>{figures[i].big}</p>
-          <p className="pcap">{figures[i].cap}</p>
+          <p className={i === 2 ? "wbig wrot" : "wbig"}>{figures[i]}</p>
           <h3>{x.title}</h3>
           <p className="wsub">{x.text}</p>
         </li>
       ))}
+      <li className="wc5 pcta">
+        <h3>Be the first to try it</h3>
+        <BtnRed href={ROUTES.earlyAccess}>Get Early Access</BtnRed>
+      </li>
     </ol>
   );
 }

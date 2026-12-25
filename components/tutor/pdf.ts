@@ -1,0 +1,70 @@
+import type { PDFDocumentProxy, TextLayer } from "pdfjs-dist";
+
+// pdf.js pieces shared by the tutor's source viewer and the lesson PDF viewer.
+// Browser only. pdf.js itself is imported on first use, so pages without a PDF
+// don't download it.
+
+/**
+ * Opens a PDF. Call `destroy` when done with it (it also stops the worker).
+ * Aborting `signal` destroys it too, including while it is still loading.
+ */
+export async function loadPdf(
+  url: string,
+  signal?: AbortSignal
+): Promise<{ pdf: PDFDocumentProxy; destroy: () => void }> {
+  const pdfjs = await import("pdfjs-dist");
+  signal?.throwIfAborted();
+  pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
+  const task = pdfjs.getDocument({ url });
+  const destroy = () => void task.destroy();
+  signal?.addEventListener("abort", destroy, { once: true });
+  try {
+    return { pdf: await task.promise, destroy };
+  } catch (e) {
+    destroy();
+    throw e;
+  }
+}
+
+/**
+ * Builds page `n` at `width` CSS pixels: a `.tutor-pdf-page` box holding the
+ * canvas and the text layer. The caller puts `wrap` in the document, inside a
+ * `.tutor-pdf` element (the text layer's styles are scoped to it).
+ */
+export async function renderPage(
+  pdf: PDFDocumentProxy,
+  n: number,
+  width: number
+): Promise<{
+  wrap: HTMLDivElement;
+  canvas: HTMLCanvasElement;
+  textDiv: HTMLDivElement;
+  textLayer: TextLayer;
+}> {
+  const pdfjs = await import("pdfjs-dist");
+  const page = await pdf.getPage(n);
+  const dpr = window.devicePixelRatio || 1;
+  const scale = width / page.getViewport({ scale: 1 }).width;
+  const viewport = page.getViewport({ scale });
+
+  const wrap = document.createElement("div");
+  wrap.className = "tutor-pdf-page";
+  wrap.dataset.page = String(n);
+  wrap.style.width = `${viewport.width}px`;
+  wrap.style.height = `${viewport.height}px`;
+  wrap.style.setProperty("--total-scale-factor", String(scale));
+
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.floor(viewport.width * dpr);
+  canvas.height = Math.floor(viewport.height * dpr);
+  canvas.style.width = `${viewport.width}px`;
+  canvas.style.height = `${viewport.height}px`;
+  const textDiv = document.createElement("div");
+  textDiv.className = "textLayer";
+  wrap.append(canvas, textDiv);
+
+  await page.render({ canvas, viewport, transform: dpr === 1 ? undefined : [dpr, 0, 0, dpr, 0, 0] }).promise;
+  const textLayer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: textDiv, viewport });
+  await textLayer.render();
+  return { wrap, canvas, textDiv, textLayer };
+}

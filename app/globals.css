@@ -214,6 +214,48 @@ body {
   color: inherit;
 }
 
+/* Lesson PDF viewer (PdfSlideViewer). Pages reuse the .tutor-pdf rules above. */
+.pdf-viewer-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.375rem 0.75rem;
+  background: #fff;
+  border-bottom: 1px solid #e5e7eb;
+  font-size: 0.8125rem;
+  color: #4b5563;
+}
+.pdf-viewer-pages {
+  overflow-x: auto;
+  /* Never a vertical scrollbar here: it would change the width that zoom is
+     measured from, and redraw the pages over and over. */
+  overflow-y: hidden;
+  background: #f3f4f6;
+}
+.pdf-viewer-page {
+  position: relative;
+  margin: 0 auto 0.5rem;
+  background: #fff;
+}
+.pdf-viewer-page:last-child {
+  margin-bottom: 0;
+}
+.pdf-viewer-host {
+  transform-origin: 0 0;
+}
+/* Drawn over a page. Lets clicks through to the text unless a child opts in
+   with pointer-events: auto. */
+.pdf-viewer-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
 /* Topic lesson — three optional sections in the center content column */
 .topic-lesson {
   width: 100%;
@@ -482,7 +524,8 @@ body {
 .supporting-file-item {
   border: 1px solid #e5e7eb;
   border-radius: 0.5rem;
-  overflow: hidden;
+  /* clip, not hidden: hidden would stop the PDF toolbar from sticking. */
+  overflow: clip;
   background: #fafafa;
 }
 

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { handleTabListKeyDown } from "@/lib/a11y/tabs";
 import LessonTitle from "@/components/lesson/LessonTitle";
+import PdfSlideViewer from "@/components/lesson/PdfSlideViewer";
 
 export type TopicLessonBlock = {
   id: string;
@@ -37,7 +38,7 @@ function SlideFileContent({ block }: { block: TopicLessonBlock }) {
     block.renderMode === "slide_rendered_images" && (block.renderedImageUrls?.length ?? 0) > 0;
 
   if (hasPdf) {
-    return <iframe src={block.pdfUrl!} className="slide-deck-pdf" title={block.title ?? "Slides"} />;
+    return <PdfSlideViewer url={block.pdfUrl!} title={block.title ?? "Slides"} blockId={block.id} />;
   }
   if (hasCards) {
     return (

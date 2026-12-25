@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, FileText } from "lucide-react";
-import type { PDFDocumentLoadingTask } from "pdfjs-dist";
 import { locateChunk, locateInText, type PageItems } from "@/lib/tutor/highlight";
+import { loadPdf, renderPage } from "./pdf";
 
 // Shows the document a tutor source came from, with the source's chunk
 // highlighted. PDFs are drawn with pdf.js inside our own page (canvas + text
@@ -73,56 +73,27 @@ function PdfPages({ doc }: { doc: Extract<SourceDocument, { kind: "pdf" }> }) {
     const container = containerRef.current;
     if (!container) return;
     let cancelled = false;
-    // Set synchronously right after the cancelled check below, so cleanup
-    // always destroys a created task (and its worker).
-    let task: PDFDocumentLoadingTask | null = null;
+    // Aborting destroys the document (and its worker), even mid-load.
+    const controller = new AbortController();
     container.replaceChildren();
 
     (async () => {
-      const pdfjs = await import("pdfjs-dist");
-      if (cancelled) return;
-      pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
-      task = pdfjs.getDocument({ url: doc.url });
-      const pdf = await task.promise;
+      const { pdf } = await loadPdf(doc.url, controller.signal);
       if (cancelled) return;
 
       const first = Math.max(1, doc.pageStart - 1);
       const last = Math.min(pdf.numPages, doc.pageEnd + 1);
       const width = container.clientWidth || 400;
-      const dpr = window.devicePixelRatio || 1;
-      const layers: { page: number; layer: InstanceType<typeof pdfjs.TextLayer> }[] = [];
+      const layers: { page: number; layer: Awaited<ReturnType<typeof renderPage>>["textLayer"] }[] = [];
 
       for (let n = first; n <= last; n++) {
-        const page = await pdf.getPage(n);
+        const { wrap, textLayer } = await renderPage(pdf, n, width);
         if (cancelled) return;
-        const scale = width / page.getViewport({ scale: 1 }).width;
-        const viewport = page.getViewport({ scale });
-
-        const wrap = document.createElement("div");
-        wrap.className = "tutor-pdf-page";
-        wrap.dataset.page = String(n);
-        wrap.style.width = `${viewport.width}px`;
-        wrap.style.height = `${viewport.height}px`;
-        wrap.style.setProperty("--total-scale-factor", String(scale));
-
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.floor(viewport.width * dpr);
-        canvas.height = Math.floor(viewport.height * dpr);
-        canvas.style.width = `${viewport.width}px`;
-        canvas.style.height = `${viewport.height}px`;
-        const textDiv = document.createElement("div");
-        textDiv.className = "textLayer";
-        wrap.append(canvas, textDiv);
         const caption = document.createElement("p");
         caption.className = "tutor-pdf-caption";
         caption.textContent = `Page ${n} of ${pdf.numPages}`;
         container.append(wrap, caption);
-
-        await page.render({ canvas, viewport, transform: dpr === 1 ? undefined : [dpr, 0, 0, dpr, 0, 0] }).promise;
-        const layer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: textDiv, viewport });
-        await layer.render();
-        if (cancelled) return;
-        layers.push({ page: n, layer });
+        layers.push({ page: n, layer: textLayer });
       }
 
       // Search only the chunk's own pages, as ingestion cut it from them.
@@ -152,7 +123,7 @@ function PdfPages({ doc }: { doc: Extract<SourceDocument, { kind: "pdf" }> }) {
 
     return () => {
       cancelled = true;
-      void task?.destroy();
+      controller.abort();
     };
   }, [doc]);
 

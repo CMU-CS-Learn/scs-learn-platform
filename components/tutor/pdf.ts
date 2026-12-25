@@ -29,12 +29,14 @@ export async function loadPdf(
 /**
  * Builds page `n` at `width` CSS pixels: a `.tutor-pdf-page` box holding the
  * canvas and the text layer. The caller puts `wrap` in the document, inside a
- * `.tutor-pdf` element (the text layer's styles are scoped to it).
+ * `.tutor-pdf` element (the text layer's styles are scoped to it). Aborting
+ * `signal` cancels the drawing, and the promise rejects.
  */
 export async function renderPage(
   pdf: PDFDocumentProxy,
   n: number,
-  width: number
+  width: number,
+  signal?: AbortSignal
 ): Promise<{
   wrap: HTMLDivElement;
   canvas: HTMLCanvasElement;
@@ -43,6 +45,7 @@ export async function renderPage(
 }> {
   const pdfjs = await import("pdfjs-dist");
   const page = await pdf.getPage(n);
+  signal?.throwIfAborted();
   const dpr = window.devicePixelRatio || 1;
   const scale = width / page.getViewport({ scale: 1 }).width;
   const viewport = page.getViewport({ scale });
@@ -63,8 +66,27 @@ export async function renderPage(
   textDiv.className = "textLayer";
   wrap.append(canvas, textDiv);
 
-  await page.render({ canvas, viewport, transform: dpr === 1 ? undefined : [dpr, 0, 0, dpr, 0, 0] }).promise;
-  const textLayer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: textDiv, viewport });
-  await textLayer.render();
-  return { wrap, canvas, textDiv, textLayer };
+  const task = page.render({ canvas, viewport, transform: dpr === 1 ? undefined : [dpr, 0, 0, dpr, 0, 0] });
+  let textLayer: TextLayer | null = null;
+  const cancel = () => {
+    task.cancel();
+    textLayer?.cancel();
+  };
+  signal?.addEventListener("abort", cancel, { once: true });
+  try {
+    await task.promise;
+    signal?.throwIfAborted();
+    textLayer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: textDiv, viewport });
+    await textLayer.render();
+    signal?.throwIfAborted();
+    return { wrap, canvas, textDiv, textLayer };
+  } catch (e) {
+    // Give the bitmap back now rather than when the element is collected.
+    canvas.width = canvas.height = 0;
+    throw e;
+  } finally {
+    signal?.removeEventListener("abort", cancel);
+    // Drops the page's decoded data; skipped by pdf.js if it is still drawing.
+    page.cleanup();
+  }
 }

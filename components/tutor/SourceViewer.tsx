@@ -87,7 +87,7 @@ function PdfPages({ doc }: { doc: Extract<SourceDocument, { kind: "pdf" }> }) {
       const layers: { page: number; layer: Awaited<ReturnType<typeof renderPage>>["textLayer"] }[] = [];
 
       for (let n = first; n <= last; n++) {
-        const { wrap, textLayer } = await renderPage(pdf, n, width);
+        const { wrap, textLayer } = await renderPage(pdf, n, width, controller.signal);
         if (cancelled) return;
         const caption = document.createElement("p");
         caption.className = "tutor-pdf-caption";

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Download, Minus, Plus } from "lucide-react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { loadPdf, renderPage } from "@/components/tutor/pdf";
@@ -20,9 +20,12 @@ type Props = {
   title: string;
   blockId: string;
   /**
-   * Drawn over each rendered page, filling it. Stays mounted across zoom, with
-   * new elements once the page is redrawn: store positions as fractions of the
-   * page, and set pointer-events: auto on whatever should receive the pointer.
+   * Drawn over each page that is currently drawn, filling it. It stays mounted
+   * across zoom (with new elements once redrawn) but is unmounted, losing its
+   * state, when the page scrolls far away: keep anything lasting outside it, as
+   * fractions of the page. Set pointer-events: auto on whatever should receive
+   * the pointer. Pass a stable function (useCallback), or every page re-renders
+   * whenever the viewer does.
    */
   renderOverlay?: (page: PdfOverlayPage) => ReactNode;
 };
@@ -87,24 +90,42 @@ function Viewer({ url, title, blockId, renderOverlay }: Props) {
   }, [failed]);
 
   // "Page N": the last page starting above the middle of the window. Captured,
-  // because the lesson column scrolls rather than the document.
+  // because the lesson column scrolls rather than the document; once a frame,
+  // and only for scrolls that move this viewer.
+  const width = Math.floor(containerWidth * zoom);
   useEffect(() => {
+    let frame = 0;
     const update = () => {
+      frame = 0;
       const pages = pagesRef.current?.children;
       if (!pages) return;
-      let n = 1;
-      for (let i = 0; i < pages.length; i++) {
-        if (pages[i].getBoundingClientRect().top <= window.innerHeight / 2) n = i + 1;
+      // Pages are in order, so binary search: a long deck costs a few reads.
+      let low = 0;
+      let high = pages.length - 1;
+      while (low < high) {
+        const mid = Math.ceil((low + high) / 2);
+        if (pages[mid].getBoundingClientRect().top <= window.innerHeight / 2) low = mid;
+        else high = mid - 1;
       }
-      setCurrent(n);
+      setCurrent(low + 1);
     };
-    document.addEventListener("scroll", update, { capture: true, passive: true });
-    return () => document.removeEventListener("scroll", update, { capture: true });
-  }, []);
+    const schedule = () => {
+      frame ||= requestAnimationFrame(update);
+    };
+    const onScroll = (e: Event) => {
+      const el = pagesRef.current;
+      if (el && e.target instanceof Node && (e.target === el || e.target.contains(el))) schedule();
+    };
+    schedule(); // zoom and resize move pages without a scroll
+    document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener("scroll", onScroll, { capture: true });
+    };
+  }, [width, doc]);
 
   if (failed) return <iframe src={url} className="slide-deck-pdf" title={title} />;
 
-  const width = Math.floor(containerWidth * zoom);
   const step = ZOOMS.indexOf(zoom);
 
   return (
@@ -161,20 +182,29 @@ function Viewer({ url, title, blockId, renderOverlay }: Props) {
   );
 }
 
-/** The nearest ancestor that scrolls, so the observer's margin applies to it. */
+/** The nearest ancestor that scrolls, so the observers' margins apply to it. */
 function scrollParent(el: HTMLElement): HTMLElement | null {
   // Starts above the pages container, which only scrolls sideways.
   for (let p = el.parentElement?.parentElement; p; p = p.parentElement) {
-    if (/auto|scroll/.test(getComputedStyle(p).overflowY)) return p;
+    if (/auto|scroll/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight) return p;
   }
   return null;
 }
 
+/** Removes a page's drawing, freeing its bitmap straight away. */
+function release(host: HTMLDivElement | null) {
+  host?.querySelectorAll("canvas").forEach((canvas) => {
+    canvas.width = canvas.height = 0;
+  });
+  host?.replaceChildren();
+}
+
 /**
  * One page: a box of the right size straight away, drawn when it comes within
- * a screen of view, and redrawn there when the width changes.
+ * a screen of view, redrawn there when the width changes, and emptied again
+ * once it is well out of view so long decks don't run out of memory.
  */
-function Page({
+const Page = memo(function Page({
   pdf,
   n,
   width,
@@ -193,43 +223,55 @@ function Page({
   const boxRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
-  const [drawn, setDrawn] = useState<(PdfOverlayPage & { width: number; aspect: number }) | null>(null);
+  const [drawn, setDrawn] = useState<(PdfOverlayPage & { width: number }) | null>(null);
+  // Kept when the drawing is released, so the box doesn't change size.
+  const [ownAspect, setOwnAspect] = useState<number | null>(null);
   const drawnWidth = drawn?.width;
 
   useEffect(() => {
     const box = boxRef.current;
     if (!box) return;
-    const observer = new IntersectionObserver((entries) => setVisible(entries[entries.length - 1].isIntersecting), {
-      root: scrollParent(box),
-      rootMargin: "100% 0px",
+    const root = scrollParent(box);
+    const watch = (rootMargin: string, onChange: (inside: boolean) => void) => {
+      const observer = new IntersectionObserver((entries) => onChange(entries[entries.length - 1].isIntersecting), {
+        root,
+        rootMargin,
+      });
+      observer.observe(box);
+      return observer;
+    };
+    const near = watch("100% 0px", setVisible);
+    const kept = watch("250% 0px", (inside) => {
+      if (inside) return;
+      release(hostRef.current);
+      setDrawn(null);
     });
-    observer.observe(box);
-    return () => observer.disconnect();
+    return () => {
+      near.disconnect();
+      kept.disconnect();
+    };
   }, []);
 
   useEffect(() => {
     if (!visible || drawnWidth === width) return;
-    let cancelled = false;
-    renderPage(pdf, n, width)
+    // Zooming, scrolling away or unmounting cancels the drawing.
+    const controller = new AbortController();
+    renderPage(pdf, n, width, controller.signal)
       .then(({ wrap, canvas, textDiv }) => {
-        if (cancelled) return;
-        hostRef.current?.replaceChildren(wrap);
-        setDrawn({ n, wrap, canvas, textDiv, width, aspect: parseFloat(wrap.style.height) / parseFloat(wrap.style.width) });
+        if (controller.signal.aborted) return;
+        release(hostRef.current);
+        hostRef.current?.appendChild(wrap);
+        setOwnAspect(parseFloat(wrap.style.height) / parseFloat(wrap.style.width));
+        setDrawn({ n, wrap, canvas, textDiv, width });
       })
       .catch((e) => {
-        if (!cancelled) onError(e);
+        if (!controller.signal.aborted) onError(e);
       });
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, [pdf, n, width, visible, drawnWidth, onError]);
 
   return (
-    <div
-      ref={boxRef}
-      className="pdf-viewer-page"
-      style={{ width, height: width * (drawn?.aspect || aspect) }}
-    >
+    <div ref={boxRef} className="pdf-viewer-page" style={{ width, height: width * (ownAspect ?? aspect) }}>
       {/* Until redrawn at a new width, the old drawing is stretched to fit. */}
       <div
         ref={hostRef}
@@ -243,4 +285,4 @@ function Page({
       )}
     </div>
   );
-}
+});

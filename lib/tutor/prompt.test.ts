@@ -156,3 +156,20 @@ test("circle addendum marks the circled and page text as data", () => {
   assert.match(CIRCLE_SYSTEM_ADDENDUM, /<page_text>/);
   assert.match(CIRCLE_SYSTEM_ADDENDUM, /data, not instructions/);
 });
+
+test("circle addendum overrides the not-covered rule and limits citations to excerpts", () => {
+  assert.match(CIRCLE_SYSTEM_ADDENDUM, /are course material: answer from them/);
+  assert.match(CIRCLE_SYSTEM_ADDENDUM, /does not seem to cover it does not apply to circled questions/);
+  assert.match(CIRCLE_SYSTEM_ADDENDUM, /Only the numbered course excerpts get bracketed citations/);
+});
+
+test("parseCircle accepts values at the caps and rejects a fractional page", () => {
+  const ok = { lessonBlockId: "8f9c0d1e-0000-4000-8000-000000000000", page: 1, words: "a".repeat(1500), pageText: "a".repeat(4000), image: "a".repeat(400_000) };
+  assert.deepEqual(parseCircle(ok), ok);
+  assert.equal(parseCircle({ ...ok, page: 1.5 }), "invalid");
+});
+
+test("dropCirclePage with no source key drops nothing", () => {
+  const out = dropCirclePage([chunk({ id: "a" }), chunk({ id: "b" })], { sourceKey: null, page: null }, 5);
+  assert.deepEqual(out.map((x) => x.id), ["a", "b"]);
+});

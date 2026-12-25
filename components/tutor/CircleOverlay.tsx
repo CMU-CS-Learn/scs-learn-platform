@@ -131,7 +131,11 @@ export default function CircleOverlay({
     stroke.current = null;
     setLive(null);
     const points = s.points;
-    if (!isUsableLoop(points)) {
+    // A notes block can be many screens tall, where the minimum as a share of
+    // its height would refuse a whole paragraph: measure both sides by width.
+    const box = pageEl.getBoundingClientRect();
+    const tall = mode === "notes" ? box.height / box.width : 1;
+    if (!isUsableLoop(points.map((p) => ({ x: p.x, y: p.y * tall })))) {
       setMessage(TOO_SMALL);
       return;
     }
@@ -330,7 +334,7 @@ function AskCard({
         </button>
       </form>
       {mode === "notes" && tooThin(question) && (
-        <p className="text-xs text-gray-500">Circle more of the text, or type a question.</p>
+        <p className="text-xs text-gray-500">Circle a bit more text, or type your question.</p>
       )}
       <div className="flex justify-end gap-2 text-xs">
         <button type="button" onClick={onRedraw} className="rounded px-2 py-1 font-semibold btn-fill-gray-100">

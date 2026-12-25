@@ -1,11 +1,12 @@
 "use client";
 
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Download, Eraser, Lasso, Minus, Plus } from "lucide-react";
+import { Download, Minus, Plus } from "lucide-react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { loadPdf, renderPage } from "@/components/tutor/pdf";
 import { useCircle } from "@/components/tutor/CircleContext";
-import CircleOverlay, { type CircleState } from "@/components/tutor/CircleOverlay";
+import CircleOverlay from "@/components/tutor/CircleOverlay";
+import { CircleButtons, useCircleSession } from "@/components/tutor/CircleControls";
 
 // Lesson slides drawn with pdf.js, so page code can draw on and read them. If
 // anything fails, the browser's built-in viewer (an iframe) takes over.
@@ -47,11 +48,8 @@ export default function PdfSlideViewer(props: Props) {
 
 function Viewer({ url, title, blockId, renderOverlay }: Props) {
   const circleOn = useCircle().enabled;
-  // "Circle to ask": drawing mode, and the one loop this viewer keeps (with its
-  // ask card while that is open). Kept here because page overlays unmount.
-  const [drawing, setDrawing] = useState(false);
-  const [circle, setCircle] = useState<CircleState | null>(null);
-  const stopDrawing = useCallback(() => setDrawing(false), []);
+  const session = useCircleSession();
+  const { drawing, circle, setCircle, stopDrawing } = session;
   const circleOverlay = useCallback(
     (p: PdfOverlayPage) => (
       <CircleOverlay
@@ -67,22 +65,9 @@ function Viewer({ url, title, blockId, renderOverlay }: Props) {
         onDone={stopDrawing}
       />
     ),
-    [blockId, drawing, circle, stopDrawing],
+    [blockId, drawing, circle, setCircle, stopDrawing],
   );
   const overlay = renderOverlay ?? (circleOn ? circleOverlay : undefined);
-
-  // Esc cancels: closes the ask card (dropping its loop) and leaves drawing mode.
-  const cardOpen = Boolean(circle?.capture);
-  useEffect(() => {
-    if (!drawing && !cardOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      setCircle((c) => (c?.capture ? null : c));
-      setDrawing(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [drawing, cardOpen]);
 
   const pagesRef = useRef<HTMLDivElement>(null);
   const [doc, setDoc] = useState<{ pdf: PDFDocumentProxy; aspect: number } | null>(null);
@@ -206,30 +191,7 @@ function Viewer({ url, title, blockId, renderOverlay }: Props) {
           )}
         </span>
         <div className="flex items-center gap-1">
-          {circleOn && circle && !circle.capture && (
-            <button
-              type="button"
-              onClick={() => setCircle(null)}
-              className="inline-flex items-center gap-1.5 rounded px-2 py-1 font-semibold btn-fill-gray-100"
-            >
-              <Eraser size={14} aria-hidden /> Clear
-            </button>
-          )}
-          {circleOn && (
-            <button
-              type="button"
-              onClick={() => {
-                if (drawing) setCircle((c) => (c?.capture ? null : c));
-                setDrawing((d) => !d);
-              }}
-              aria-pressed={drawing}
-              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded px-2 py-1 font-semibold ${
-                drawing ? "bg-primary text-white btn-fill-primary-dark" : "btn-fill-gray-100"
-              }`}
-            >
-              <Lasso size={14} aria-hidden /> Circle to ask
-            </button>
-          )}
+          {circleOn && <CircleButtons {...session} />}
           <a
             href={downloadHref(url)}
             download

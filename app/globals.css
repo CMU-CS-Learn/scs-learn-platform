@@ -270,6 +270,27 @@ body {
 .pdf-viewer-page:has(.circle-card) {
   z-index: 3;
 }
+/* Notes: the same overlay, over one block of HTML. */
+.circle-notes {
+  position: relative;
+}
+.circle-notes.is-drawing > .course-notes-content {
+  filter: brightness(0.9);
+}
+/* An open ask card may reach past a short notes block. */
+.circle-notes:has(.circle-card) {
+  z-index: 3;
+}
+/* The top of a long block is often scrolled away. */
+.circle-notes .circle-message {
+  position: fixed;
+  top: auto;
+  bottom: 6rem;
+  z-index: 45;
+}
+.circle-notes-toolbar {
+  justify-content: flex-end;
+}
 .circle-overlay-svg {
   position: absolute;
   inset: 0;

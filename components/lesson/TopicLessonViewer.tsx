@@ -5,6 +5,9 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { handleTabListKeyDown } from "@/lib/a11y/tabs";
 import LessonTitle from "@/components/lesson/LessonTitle";
 import PdfSlideViewer from "@/components/lesson/PdfSlideViewer";
+import { useCircle } from "@/components/tutor/CircleContext";
+import CircleOverlay from "@/components/tutor/CircleOverlay";
+import { CircleButtons, useCircleSession } from "@/components/tutor/CircleControls";
 
 export type TopicLessonBlock = {
   id: string;
@@ -135,15 +138,53 @@ function SupportingFilesPanel({ blocks }: { blocks: TopicLessonBlock[] }) {
 }
 
 function LessonContentPanel({ block }: { block: TopicLessonBlock }) {
-  if (!block.bodyHtml) {
+  const circleOn = useCircle().enabled;
+  const session = useCircleSession();
+  const { drawing, circle, setCircle, stopDrawing } = session;
+  // The words are read from, and the loop drawn over, this element.
+  const [notesEl, setNotesEl] = useState<HTMLDivElement | null>(null);
+  // Memoised so drawing doesn't make React rewrite the notes' HTML.
+  const notes = useMemo(
+    () =>
+      block.bodyHtml ? (
+        <div
+          ref={setNotesEl}
+          className="course-notes-content lesson-content-editor"
+          dangerouslySetInnerHTML={{ __html: block.bodyHtml }}
+        />
+      ) : null,
+    [block.bodyHtml],
+  );
+
+  if (!notes) {
     return <p className="text-sm text-gray-500">No lesson content in this lesson.</p>;
   }
+  if (!circleOn) return notes;
 
   return (
-    <div
-      className="course-notes-content lesson-content-editor"
-      dangerouslySetInnerHTML={{ __html: block.bodyHtml }}
-    />
+    <div data-block-id={block.id}>
+      <div className="pdf-viewer-toolbar circle-notes-toolbar">
+        <CircleButtons {...session} />
+      </div>
+      <div className={`circle-notes${drawing ? " is-drawing" : ""}`}>
+        {notes}
+        {notesEl && (
+          <div className="pdf-viewer-overlay">
+            <CircleOverlay
+              mode="notes"
+              pageEl={notesEl}
+              textEl={notesEl}
+              blockId={block.id}
+              page={null}
+              drawing={drawing}
+              circle={circle}
+              onCircle={setCircle}
+              onDone={stopDrawing}
+            />
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -228,7 +269,7 @@ export default function TopicLessonViewer({
 
       {!videoBlock && hasNotes && notesBlock && (
         <div className="lesson-tab-panel" role="region" aria-label="Lesson content">
-          <LessonContentPanel block={notesBlock} />
+          <LessonContentPanel key={notesBlock.id} block={notesBlock} />
         </div>
       )}
 
@@ -244,7 +285,7 @@ export default function TopicLessonViewer({
               <LessonVideoPanel block={videoBlock} />
               {hasNotes && notesBlock && (
                 <div className="lesson-content-below-video">
-                  <LessonContentPanel block={notesBlock} />
+                  <LessonContentPanel key={notesBlock.id} block={notesBlock} />
                 </div>
               )}
             </>

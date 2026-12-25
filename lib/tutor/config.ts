@@ -76,3 +76,25 @@ export const SYNC = {
   /** Course folders the sync never reads (not yet cleared for publishing). */
   skipFolderNames: ["uncommitted"],
 } as const;
+
+/** Circle to ask (docs/superpowers/specs/2026-12-24-circle-to-ask-design.md). */
+export const CIRCLE = {
+  /** Fewer meaningful circled words than this also sends an image. */
+  minMeaningfulWords: 5,
+  /** Selected words covering less of the loop than this also sends an image. */
+  minCoverage: 0.4,
+  maxWordsChars: 1500,
+  maxPageTextChars: 4000,
+  /** Long side of the cropped image, in pixels. */
+  imageMaxSide: 800,
+  /** Base64 length cap for the image (about 300 KB). */
+  maxImageChars: 400_000,
+  /** Chunks fetched for a circle question, and how many are kept. */
+  matchCount: 10,
+  keepCount: 5,
+  /** Output cap for describing an image (about 60 words). */
+  describeMaxTokens: 150,
+  /** Smallest loop accepted, as a fraction of page width and height. */
+  minLoopSize: 0.02,
+  minLoopPoints: 8,
+} as const;

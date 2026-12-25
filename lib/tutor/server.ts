@@ -157,6 +157,8 @@ export async function resolveCircleSource(
   if (!block || !lesson || platformCode(unit?.courses) !== code) return null;
   const lessonTitle = lesson.title;
 
+  // Only slides and notes have a Circle button.
+  if (block.kind !== "slide_file" && block.kind !== "course_notes") return null;
   if (block.kind === "course_notes") return { sourceKey: `notes:${block.id}`, lessonTitle };
 
   // Pick the PDF the same way the lesson page does (pdfUrlForBlock in

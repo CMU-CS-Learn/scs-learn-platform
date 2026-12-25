@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { getSessionUser } from "@/lib/auth/session";
 import { logAnthropicUsage } from "@/lib/anthropic/usage";
-import { meaningfulWordCount } from "@/lib/tutor/circle";
+import { circleSearchPlan } from "@/lib/tutor/circle";
 import { CIRCLE, TUTOR } from "@/lib/tutor/config";
 import { EmbeddingError } from "@/lib/tutor/embeddings";
 import {
@@ -120,15 +120,19 @@ export async function POST(request: Request) {
         let searchText = previous ? `${previous.slice(0, 500)}\n${question}` : question;
         // A circle says what it is about, so it is searched without history.
         if (circle) {
-          let subject = circle.words;
-          const thin = meaningfulWordCount(`${circle.words} ${question}`) < CIRCLE.minMeaningfulWords;
-          if (thin && circle.image && llmConfigured()) {
-            const description = await describeCircleImage(claude(), circle.image, target!.lessonTitle);
-            subject = description.text;
-            describeInputTokens = description.inputTokens;
-            describeOutputTokens = description.outputTokens;
+          const plan = circleSearchPlan(circle, question, llmConfigured());
+          searchText = plan.text;
+          if (plan.describe) {
+            // A failed or empty description falls back to the circled words.
+            try {
+              const description = await describeCircleImage(claude(), circle.image!, target!.lessonTitle);
+              describeInputTokens = description.inputTokens;
+              describeOutputTokens = description.outputTokens;
+              if (description.text.trim()) searchText = `${description.text}\n${question}`;
+            } catch (err) {
+              console.error("tutor circle describe failed", err instanceof Error ? err.message : err);
+            }
           }
-          searchText = `${subject}\n${question}`;
         }
         const retrieval = await retrieve(course.id, searchText, circle ? CIRCLE.matchCount : TUTOR.matchCount);
         embeddingTokens = retrieval.embeddingTokens;

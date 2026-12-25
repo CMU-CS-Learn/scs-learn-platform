@@ -23,7 +23,7 @@ export default async function StudentCourseLayout({
     tutorCourse = null;
   }
   return (
-    <CircleProvider enabled={Boolean(tutorCourse)}>
+    <CircleProvider enabled={Boolean(tutorCourse?.platformCourseCode)}>
       {children}
       {tutorCourse && <TutorSidebar course={tutorCourse} />}
     </CircleProvider>

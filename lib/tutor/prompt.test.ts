@@ -173,3 +173,14 @@ test("dropCirclePage with no source key drops nothing", () => {
   const out = dropCirclePage([chunk({ id: "a" }), chunk({ id: "b" })], { sourceKey: null, page: null }, 5);
   assert.deepEqual(out.map((x) => x.id), ["a", "b"]);
 });
+
+test("circle addendum makes the circled text the primary source and takes precedence", () => {
+  assert.match(CIRCLE_SYSTEM_ADDENDUM, /take precedence over "How to answer"/);
+  assert.match(CIRCLE_SYSTEM_ADDENDUM, /<circled_text>[^.]*primary source/);
+  assert.match(CIRCLE_SYSTEM_ADDENDUM, /Never comment on what the course excerpts do or don't contain/);
+  assert.match(CIRCLE_SYSTEM_ADDENDUM, /cite none/);
+});
+
+test("circle addendum still declines content unrelated to the course", () => {
+  assert.match(CIRCLE_SYSTEM_ADDENDUM, /unrelated to this course's subject/);
+});

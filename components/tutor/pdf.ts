@@ -26,6 +26,9 @@ export async function loadPdf(
   }
 }
 
+/** Largest canvas for one page, in device pixels (pdf.js's default too). */
+const MAX_CANVAS_PIXELS = 2 ** 24;
+
 /**
  * Builds page `n` at `width` CSS pixels: a `.tutor-pdf-page` box holding the
  * canvas and the text layer. The caller puts `wrap` in the document, inside a
@@ -46,9 +49,14 @@ export async function renderPage(
   const pdfjs = await import("pdfjs-dist");
   const page = await pdf.getPage(n);
   signal?.throwIfAborted();
-  const dpr = window.devicePixelRatio || 1;
   const scale = width / page.getViewport({ scale: 1 }).width;
   const viewport = page.getViewport({ scale });
+  // Sharp on high-density screens, but capped so one page's canvas stays under
+  // MAX_CANVAS_PIXELS (as pdf.js's maxCanvasPixels does) when zoomed in.
+  const dpr = Math.min(
+    window.devicePixelRatio || 1,
+    Math.sqrt(MAX_CANVAS_PIXELS / (viewport.width * viewport.height))
+  );
 
   const wrap = document.createElement("div");
   wrap.className = "tutor-pdf-page";

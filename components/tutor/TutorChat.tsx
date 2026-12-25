@@ -37,7 +37,7 @@ type Turn = {
 
 const MAX_CHARS = 1000;
 const HISTORY_EXCHANGES = 6;
-const BUSY_NOTICE = "The tutor is still answering. When it finishes, circle that again.";
+const QUEUED_NOTICE = "Your circle will be sent when this answer finishes.";
 
 function termLabel(term: string) {
   const m = /^([FSM])(\d{2})$/.exec(term);
@@ -182,23 +182,27 @@ export default function TutorChat({
       else update(id, () => ({ status: "error", answer: "Couldn't reach the tutor. Check your connection and try again." }));
     } finally {
       setBusy(false);
-      setNotice((n) => (n === BUSY_NOTICE ? null : n));
       abortRef.current = null;
     }
   }
 
+  // A circle that arrives while an answer is streaming stays pending (not
+  // taken) and is sent once, when `busy` turns false and this effect re-runs.
   const sendIncoming = useEffectEvent((c: CircleAsk) => {
-    onIncomingHandled?.();
     setViewing(null); // show the chat, not an open source document
-    if (busy) setNotice(BUSY_NOTICE);
-    else void ask(c.question, c);
+    if (busy) {
+      setNotice(QUEUED_NOTICE);
+      return;
+    }
+    onIncomingHandled?.();
+    void ask(c.question, c);
   });
   useEffect(() => {
     if (!incoming) return;
     // Sent just after the effect; the cleanup keeps a re-run from sending twice.
     const timer = setTimeout(() => sendIncoming(incoming));
     return () => clearTimeout(timer);
-  }, [incoming]);
+  }, [incoming, busy]);
 
   return (
     <div className="flex flex-1 flex-col gap-4 text-gray-900">

@@ -202,7 +202,7 @@ function Viewer({ url, title, blockId, renderOverlay }: Props) {
           </a>
         </div>
       </div>
-      <div ref={pagesRef} className={`pdf-viewer-pages tutor-pdf${drawing ? " pdf-viewer-drawing" : ""}`} role="region" aria-label={title} tabIndex={0}>
+      <div ref={pagesRef} className={`pdf-viewer-pages tutor-pdf${drawing ? " pdf-viewer-drawing" : ""}${zoom > 1 ? " is-zoomed" : ""}`} role="region" aria-label={title} tabIndex={0}>
         {doc && width > 0 ? (
           Array.from({ length: doc.pdf.numPages }, (_, i) => (
             <Page

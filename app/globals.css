@@ -242,6 +242,11 @@ body {
   overflow-y: hidden;
   background: #f3f4f6;
 }
+/* Zoomed past the width, a classic (non-overlay) horizontal scrollbar sits
+   over the bottom of the content; room below the last page keeps it visible. */
+.pdf-viewer-pages.is-zoomed {
+  padding-bottom: 1.25rem;
+}
 .pdf-viewer-page {
   position: relative;
   margin: 0 auto 0.5rem;

@@ -1,8 +1,11 @@
 import "server-only";
+import type Anthropic from "@anthropic-ai/sdk";
+import { logAnthropicUsage } from "@/lib/anthropic/usage";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { EMBEDDING, TUTOR } from "./config.ts";
+import { CIRCLE, EMBEDDING, TUTOR } from "./config.ts";
 import { embedOne, toVectorLiteral } from "./embeddings.ts";
 import type { RetrievedChunk } from "./prompt.ts";
+import { pdfSourceKey } from "./source-key.ts";
 
 export type TutorCourse = {
   id: string;
@@ -103,16 +106,110 @@ export async function checkLimits(userId: string): Promise<LimitCheck> {
 
 export async function retrieve(
   tutorCourseId: string,
-  question: string,
+  text: string,
+  matchCount: number = TUTOR.matchCount,
 ): Promise<{ chunks: RetrievedChunk[]; embeddingTokens: number }> {
-  const { vector, tokens } = await embedOne(question);
+  const { vector, tokens } = await embedOne(text);
   const { data, error } = await db().rpc("match_tutor_chunks", {
     query_embedding: toVectorLiteral(vector),
     filter_tutor_course_id: tutorCourseId,
-    match_count: TUTOR.matchCount,
+    match_count: matchCount,
   });
   if (error) throw new Error(`match_tutor_chunks: ${error.message}`);
   return { chunks: (data ?? []) as RetrievedChunk[], embeddingTokens: tokens };
+}
+
+// An embedded to-one relation, which comes back as an object or a one-item array.
+function one<T>(rel: T | T[] | null | undefined): T | null {
+  return (Array.isArray(rel) ? rel[0] : rel) ?? null;
+}
+
+type CircleBlockRow = {
+  id: string;
+  kind: string;
+  render_mode: string | null;
+  lesson_id: string;
+  lessons: unknown;
+};
+type CircleLesson = { title: string; units: unknown };
+
+/**
+ * The lesson a circled block sits in, and the source_key its chunks are stored
+ * under (null if it has none). Null when the block is not part of the platform
+ * course linked to this tutor course.
+ */
+export async function resolveCircleSource(
+  course: TutorCourse,
+  lessonBlockId: string,
+): Promise<{ sourceKey: string | null; lessonTitle: string } | null> {
+  const code = course.platformCourseCode;
+  if (!code) return null;
+  const client = db();
+  const { data, error } = await client
+    .from("lesson_blocks")
+    .select("id, kind, render_mode, lesson_id, lessons(title, unit_id, units(course_id, courses(code)))")
+    .eq("id", lessonBlockId)
+    .maybeSingle();
+  if (error) throw new Error(`lesson_blocks: ${error.message}`);
+  const block = data as CircleBlockRow | null;
+  const lesson = one(block?.lessons as CircleLesson | CircleLesson[] | null);
+  const unit = one(lesson?.units as { courses: unknown } | { courses: unknown }[] | null);
+  if (!block || !lesson || platformCode(unit?.courses) !== code) return null;
+  const lessonTitle = lesson.title;
+
+  if (block.kind === "course_notes") return { sourceKey: `notes:${block.id}`, lessonTitle };
+
+  // Pick the PDF the same way the lesson page does (pdfUrlForBlock in
+  // lib/student/data/course.ts): the block's own, then the lesson-level one.
+  const { data: attachments, error: aErr } = await client
+    .from("attachments")
+    .select("lesson_block_id, name, url, storage_path")
+    .eq("lesson_id", block.lesson_id);
+  if (aErr) throw new Error(`attachments: ${aErr.message}`);
+  const hosted = (attachments ?? []).filter(
+    (a) =>
+      a.storage_path &&
+      a.url &&
+      !/drive\.google\.com|docs\.google\.com/.test(a.url as string) &&
+      (a.name as string).toLowerCase().endsWith(".pdf"),
+  );
+  const file =
+    hosted.find((a) => a.lesson_block_id === block.id) ??
+    (block.render_mode === "pdf_embed" ? hosted.find((a) => !a.lesson_block_id) : undefined);
+  return { sourceKey: file ? pdfSourceKey(code, file.storage_path as string) : null, lessonTitle };
+}
+
+/**
+ * Words to search with when the circled area has too little text: a short
+ * description of the picture. The caller supplies the Anthropic client.
+ */
+export async function describeCircleImage(
+  client: Anthropic,
+  image: string,
+  lessonTitle: string,
+): Promise<{ text: string; inputTokens: number; outputTokens: number }> {
+  const msg = await client.messages.create({
+    model: TUTOR.model,
+    max_tokens: CIRCLE.describeMaxTokens,
+    thinking: { type: "disabled" },
+    system:
+      "Describe what this cropped image from a lesson slide shows in about 60 words, using its subject's technical terms, so it can be used as a search query. Do not answer or explain anything.",
+    messages: [
+      {
+        role: "user",
+        content: [
+          { type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } },
+          { type: "text", text: `Lesson: ${lessonTitle}` },
+        ],
+      },
+    ],
+  });
+  logAnthropicUsage("tutor_circle_describe", msg);
+  return {
+    text: msg.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(" ").trim(),
+    inputTokens: msg.usage.input_tokens,
+    outputTokens: msg.usage.output_tokens,
+  };
 }
 
 export function costUsd(u: { inputTokens: number; outputTokens: number; embeddingTokens: number }): number {

@@ -1,15 +1,33 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { getSessionUser } from "@/lib/auth/session";
 import { logAnthropicUsage } from "@/lib/anthropic/usage";
-import { TUTOR } from "@/lib/tutor/config";
+import { meaningfulWordCount } from "@/lib/tutor/circle";
+import { CIRCLE, TUTOR } from "@/lib/tutor/config";
 import { EmbeddingError } from "@/lib/tutor/embeddings";
-import { buildQuestionMessage, buildSystemPrompt, sanitizeHistory, toSources } from "@/lib/tutor/prompt";
-import { checkLimits, getTutorCourse, logUsage, retrieve, TutorNotConfiguredError } from "@/lib/tutor/server";
+import {
+  buildCircleContent,
+  buildQuestionMessage,
+  buildSystemPrompt,
+  CIRCLE_SYSTEM_ADDENDUM,
+  dropCirclePage,
+  parseCircle,
+  sanitizeHistory,
+  toSources,
+} from "@/lib/tutor/prompt";
+import {
+  checkLimits,
+  describeCircleImage,
+  getTutorCourse,
+  logUsage,
+  resolveCircleSource,
+  retrieve,
+  TutorNotConfiguredError,
+} from "@/lib/tutor/server";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-// POST /api/tutor  { courseId, question, history? }
+// POST /api/tutor  { courseId, question, history?, circle? }
 //
 // Streams newline-delimited JSON events:
 //   {"type":"sources","sources":[...]}   retrieved excerpts (citation chips)
@@ -21,6 +39,10 @@ export const maxDuration = 60;
 // limits and budget, embed + course-scoped search, relevance gate (no Claude
 // call when nothing relevant), then Claude. Usage numbers are logged, never
 // the question text.
+//
+// A circle (part of a slide or notes page the student drew round) makes the
+// question optional, searches with the circled words (or a description of the
+// picture), leaves the circled page out of the excerpts and skips the gate.
 
 // Preview mode: with no Anthropic key the tutor still searches the lectures and
 // returns the best-matching moments as citations, without a written answer.
@@ -51,9 +73,13 @@ export async function POST(request: Request) {
     courseId?: unknown;
     question?: unknown;
     history?: unknown;
+    circle?: unknown;
   } | null;
   const courseId = typeof body?.courseId === "string" ? body.courseId : "";
-  const question = typeof body?.question === "string" ? body.question.trim() : "";
+  const circle = parseCircle(body?.circle);
+  if (circle === "invalid") return json(400, "That circle couldn't be read. Try drawing it again.");
+  const typed = typeof body?.question === "string" ? body.question.trim() : "";
+  const question = typed || (circle ? "Explain this." : "");
   if (!courseId || !question) return json(400, "courseId and question are required.");
   if (question.length > TUTOR.maxQuestionChars) {
     return json(400, `Please keep questions under ${TUTOR.maxQuestionChars} characters.`);
@@ -61,9 +87,14 @@ export async function POST(request: Request) {
   const history = sanitizeHistory(body?.history, TUTOR.historyExchanges, TUTOR.maxHistoryCharsPerMessage);
 
   let course;
+  let target: Awaited<ReturnType<typeof resolveCircleSource>> = null;
   try {
     course = await getTutorCourse(courseId);
     if (!course) return json(404, "That course isn't available in the tutor.");
+    if (circle) {
+      target = await resolveCircleSource(course, circle.lessonBlockId);
+      if (!target) return json(400, "That content isn't part of this course's tutor.");
+    }
     const limit = await checkLimits(user.id);
     if (!limit.ok) return json(429, limit.message);
   } catch (err) {
@@ -78,22 +109,41 @@ export async function POST(request: Request) {
       const send = (e: Event) => controller.enqueue(encoder.encode(`${JSON.stringify(e)}\n`));
       let embeddingTokens = 0;
       let topSimilarity: number | null = null;
+      // Spent on describing a circled picture; same model as the answer.
+      let describeInputTokens = 0;
+      let describeOutputTokens = 0;
 
       try {
         // Follow-ups like "explain that more simply" say nothing about the
         // topic on their own, so search with the previous question as well.
         const previous = [...history].reverse().find((h) => h.role === "user")?.content;
-        const searchText = previous ? `${previous.slice(0, 500)}\n${question}` : question;
-        const retrieval = await retrieve(course.id, searchText);
+        let searchText = previous ? `${previous.slice(0, 500)}\n${question}` : question;
+        // A circle says what it is about, so it is searched without history.
+        if (circle) {
+          let subject = circle.words;
+          const thin = meaningfulWordCount(`${circle.words} ${question}`) < CIRCLE.minMeaningfulWords;
+          if (thin && circle.image && llmConfigured()) {
+            const description = await describeCircleImage(claude(), circle.image, target!.lessonTitle);
+            subject = description.text;
+            describeInputTokens = description.inputTokens;
+            describeOutputTokens = description.outputTokens;
+          }
+          searchText = `${subject}\n${question}`;
+        }
+        const retrieval = await retrieve(course.id, searchText, circle ? CIRCLE.matchCount : TUTOR.matchCount);
         embeddingTokens = retrieval.embeddingTokens;
         topSimilarity = retrieval.chunks[0]?.similarity ?? null;
-        const relevant = retrieval.chunks.filter((c) => c.similarity >= TUTOR.minSimilarity);
+        const chunks = circle
+          ? dropCirclePage(retrieval.chunks, { sourceKey: target!.sourceKey, page: circle.page }, CIRCLE.keepCount)
+          : retrieval.chunks;
+        const relevant = chunks.filter((c) => c.similarity >= TUTOR.minSimilarity);
 
         // Relevance gate: nothing close enough in this course -> no Claude call.
         // Mid-conversation, a question can be about the chat itself ("did you
         // say X?") and match no material; Claude then answers from the history
         // with no excerpts, and its instructions still decline unrelated topics.
-        if (relevant.length === 0 && history.length === 0) {
+        // A circle is course material itself, so it is never "not covered".
+        if (!circle && relevant.length === 0 && history.length === 0) {
           send({
             type: "delta",
             text: `I couldn't find this in the ${course.title && course.title !== course.courseNumber ? `${course.courseNumber} ${course.title}` : course.courseNumber} course material, so I can't answer it. Try rephrasing, or ask about a topic from one of the lessons.`,
@@ -139,7 +189,12 @@ export async function POST(request: Request) {
 
         const messages: Anthropic.MessageParam[] = [
           ...history.map((h) => ({ role: h.role, content: h.content })),
-          { role: "user", content: buildQuestionMessage(question, relevant) },
+          {
+            role: "user",
+            content: circle
+              ? buildCircleContent(question, circle, relevant, Boolean(circle.image))
+              : buildQuestionMessage(question, relevant),
+          },
         ];
 
         const answer = claude().messages.stream({
@@ -149,7 +204,7 @@ export async function POST(request: Request) {
           // low effort keeps cost and latency predictable.
           thinking: { type: "disabled" },
           output_config: { effort: TUTOR.effort },
-          system: buildSystemPrompt(course),
+          system: circle ? `${buildSystemPrompt(course)}\n\n${CIRCLE_SYSTEM_ADDENDUM}` : buildSystemPrompt(course),
           messages,
         });
 
@@ -178,8 +233,8 @@ export async function POST(request: Request) {
           tutorCourseId: course.id,
           outcome: refused ? "refused" : "answered",
           model: final.model,
-          inputTokens: final.usage.input_tokens,
-          outputTokens: final.usage.output_tokens,
+          inputTokens: final.usage.input_tokens + describeInputTokens,
+          outputTokens: final.usage.output_tokens + describeOutputTokens,
           embeddingTokens,
           topSimilarity,
           latencyMs: Date.now() - started,
@@ -195,6 +250,8 @@ export async function POST(request: Request) {
           userId: user.id,
           tutorCourseId: course.id,
           outcome: "error",
+          inputTokens: describeInputTokens,
+          outputTokens: describeOutputTokens,
           embeddingTokens,
           topSimilarity,
           latencyMs: Date.now() - started,

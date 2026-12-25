@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ArrowUp, BookOpenText, Clock, RotateCcw, Sparkles, Square } from "lucide-react";
 import { card } from "@/components/app/ui";
+import { circleHistoryText } from "@/lib/tutor/prompt";
+import type { CircleAsk } from "./CircleContext";
 import SourceViewer from "./SourceViewer";
 
 type Course = { id: string; code: string; term: string; courseNumber: string; title: string; lectureCount: number };
@@ -28,11 +30,14 @@ type Turn = {
   question: string;
   answer: string;
   sources: Source[];
+  /** Set when the question was about something circled on the lesson page. */
+  circle?: { words: string; thumbnail: string };
   status: "streaming" | "answered" | "not_covered" | "refused" | "preview" | "error";
 };
 
 const MAX_CHARS = 1000;
 const HISTORY_EXCHANGES = 6;
+const BUSY_NOTICE = "The tutor is still answering. When it finishes, circle that again.";
 
 function termLabel(term: string) {
   const m = /^([FSM])(\d{2})$/.exec(term);
@@ -48,11 +53,16 @@ export default function TutorChat({
   courses,
   initialCourseId,
   embedded = false,
+  incoming,
+  onIncomingHandled,
 }: {
   courses: Course[];
   initialCourseId: string;
   /** In the course sidebar: course is fixed, no picker, URL left alone. */
   embedded?: boolean;
+  /** A circled question from the lesson page, to be sent once. */
+  incoming?: CircleAsk | null;
+  onIncomingHandled?: () => void;
 }) {
   const [courseId, setCourseId] = useState(initialCourseId);
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -101,38 +111,49 @@ export default function TutorChat({
     if (turnId) requestAnimationFrame(() => document.getElementById(`tutor-turn-${turnId}`)?.scrollIntoView({ block: "start" }));
   }
 
-  async function ask(question: string) {
-    const q = question.trim();
+  async function ask(question: string, circled?: CircleAsk) {
+    const q = question.trim() || (circled ? "Explain this." : "");
     if (!q || busy) return;
     setNotice(null);
-    setInput("");
+    // A circle question does not come from the box, so a half-typed one stays.
+    if (!circled) setInput("");
 
     // History: completed answered exchanges only, most recent last.
     const history = turns
       .filter((t) => t.status === "answered")
       .slice(-HISTORY_EXCHANGES)
       .flatMap((t) => [
-        { role: "user" as const, content: t.question },
+        { role: "user" as const, content: t.circle ? circleHistoryText(t.question, t.circle.words) : t.question },
         { role: "assistant" as const, content: t.answer },
       ]);
 
     const id = crypto.randomUUID();
-    setTurns((ts) => [...ts, { id, question: q, answer: "", sources: [], status: "streaming" }]);
+    const turnCircle = circled && { words: circled.words, thumbnail: circled.thumbnail };
+    setTurns((ts) => [...ts, { id, question: q, answer: "", sources: [], circle: turnCircle, status: "streaming" }]);
     setBusy(true);
     const controller = new AbortController();
     abortRef.current = controller;
+
+    // What the server needs of a circle; the thumbnail stays here.
+    const circle = circled && {
+      lessonBlockId: circled.lessonBlockId,
+      page: circled.page,
+      words: circled.words,
+      pageText: circled.pageText,
+      image: circled.image,
+    };
 
     try {
       const res = await fetch("/api/tutor", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ courseId: course.id, question: q, history }),
+        body: JSON.stringify({ courseId: course.id, question: q, history, circle }),
         signal: controller.signal,
       });
       if (!res.ok || !res.body) {
         const body = await res.json().catch(() => ({}));
         setTurns((ts) => ts.filter((t) => t.id !== id));
-        setInput(q);
+        if (!circled) setInput(q);
         setNotice(body.error ?? "The tutor hit a problem. Please try again.");
         return;
       }
@@ -161,9 +182,23 @@ export default function TutorChat({
       else update(id, () => ({ status: "error", answer: "Couldn't reach the tutor. Check your connection and try again." }));
     } finally {
       setBusy(false);
+      setNotice((n) => (n === BUSY_NOTICE ? null : n));
       abortRef.current = null;
     }
   }
+
+  const sendIncoming = useEffectEvent((c: CircleAsk) => {
+    onIncomingHandled?.();
+    setViewing(null); // show the chat, not an open source document
+    if (busy) setNotice(BUSY_NOTICE);
+    else void ask(c.question, c);
+  });
+  useEffect(() => {
+    if (!incoming) return;
+    // Sent just after the effect; the cleanup keeps a re-run from sending twice.
+    const timer = setTimeout(() => sendIncoming(incoming));
+    return () => clearTimeout(timer);
+  }, [incoming]);
 
   return (
     <div className="flex flex-1 flex-col gap-4 text-gray-900">
@@ -226,8 +261,24 @@ export default function TutorChat({
 
         {turns.map((t) => (
           <div key={t.id} id={`tutor-turn-${t.id}`} className="flex scroll-mt-4 flex-col gap-3">
-            <div className="ml-auto max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-gray-900 px-4 py-2.5 text-sm text-white">
-              {t.question}
+            <div className="ml-auto flex max-w-[85%] flex-col items-end gap-1.5">
+              {t.circle?.thumbnail ? (
+                // eslint-disable-next-line @next/next/no-img-element -- a data URL, nothing to optimise
+                <img
+                  src={t.circle.thumbnail}
+                  alt="What you circled"
+                  className="max-h-40 max-w-full rounded-xl border border-gray-200 bg-white"
+                />
+              ) : (
+                t.circle?.words && (
+                  <p className="line-clamp-3 border-r-2 border-gray-300 pr-2 text-right text-xs italic text-gray-500">
+                    &ldquo;{t.circle.words}&rdquo;
+                  </p>
+                )
+              )}
+              <div className="whitespace-pre-wrap rounded-2xl rounded-br-md bg-gray-900 px-4 py-2.5 text-sm text-white">
+                {t.question}
+              </div>
             </div>
             <div className={`${card} max-w-[95%] px-5 py-4 text-gray-900`}>
               {t.answer ? (

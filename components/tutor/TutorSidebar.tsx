@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Sparkles, X } from "lucide-react";
+import { useCircle, type CircleAsk } from "./CircleContext";
 import TutorChat from "./TutorChat";
 
 type Course = { id: string; code: string; term: string; courseNumber: string; title: string; lectureCount: number };
@@ -9,6 +10,13 @@ type Course = { id: string; code: string; term: string; courseNumber: string; ti
 /** "Ask the tutor" button that opens the course's tutor chat in a right-hand panel. */
 export default function TutorSidebar({ course }: { course: Course }) {
   const [open, setOpen] = useState(false);
+  const { pending, take } = useCircle();
+  // Open for each new circle question (adjusted during render, not in an effect).
+  const [seen, setSeen] = useState<CircleAsk | null>(null);
+  if (pending !== seen) {
+    setSeen(pending);
+    if (pending) setOpen(true);
+  }
   return (
     <>
       {!open && (
@@ -42,7 +50,13 @@ export default function TutorSidebar({ course }: { course: Course }) {
           </button>
         </div>
         <div className="flex flex-1 flex-col overflow-y-auto p-4">
-          <TutorChat courses={[course]} initialCourseId={course.id} embedded />
+          <TutorChat
+            courses={[course]}
+            initialCourseId={course.id}
+            embedded
+            incoming={pending}
+            onIncomingHandled={take}
+          />
         </div>
       </aside>
     </>

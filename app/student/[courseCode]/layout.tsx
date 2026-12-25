@@ -1,3 +1,4 @@
+import { CircleProvider } from "@/components/tutor/CircleContext";
 import TutorSidebar from "@/components/tutor/TutorSidebar";
 import { listTutorCourses } from "@/lib/tutor/server";
 
@@ -22,9 +23,9 @@ export default async function StudentCourseLayout({
     tutorCourse = null;
   }
   return (
-    <>
+    <CircleProvider enabled={Boolean(tutorCourse)}>
       {children}
       {tutorCourse && <TutorSidebar course={tutorCourse} />}
-    </>
+    </CircleProvider>
   );
 }

@@ -11,6 +11,7 @@ import {
   loopBounds,
   meaningfulWordCount,
   needsImage,
+  pageTextAround,
   selectWords,
   type Point,
 } from "@/lib/tutor/circle";
@@ -143,10 +144,15 @@ export default function CircleOverlay({
     const sel = selectWords(boxes, points);
     const capture: CircleCapture = {
       words: circledText(boxes, sel),
-      pageText: boxes
-        .map((b) => b.text)
-        .join(" ")
-        .slice(0, CIRCLE.maxPageTextChars),
+      // A PDF page is short: send it all. A notes block can be far longer
+      // than the cap, so send the text around the circle instead of the top.
+      pageText:
+        mode === "notes"
+          ? pageTextAround(boxes, sel, CIRCLE.maxPageTextChars)
+          : boxes
+              .map((b) => b.text)
+              .join(" ")
+              .slice(0, CIRCLE.maxPageTextChars),
       coverage: coverage(boxes, sel, points),
       thumb: canvas ? cropToJpeg(canvas, loopBounds(points)) : "",
     };

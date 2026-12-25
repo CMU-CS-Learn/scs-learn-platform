@@ -24,26 +24,59 @@ export function isUsableLoop(points: Point[]): boolean {
   return w >= CIRCLE.minLoopSize && h >= CIRCLE.minLoopSize;
 }
 
-/** Ray casting: an odd number of edge crossings to the right means inside. */
+/**
+ * Nonzero winding: inside when the loop winds around the point at least once.
+ * Unlike even-odd, a loop drawn twice around still counts its middle as inside.
+ */
 export function pointInPolygon(p: Point, poly: Point[]): boolean {
-  let inside = false;
+  let winding = 0;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const a = poly[i];
-    const b = poly[j];
-    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) {
-      inside = !inside;
+    const a = poly[j];
+    const b = poly[i];
+    const side = (b.x - a.x) * (p.y - a.y) - (p.x - a.x) * (b.y - a.y);
+    if (a.y <= p.y) {
+      if (b.y > p.y && side > 0) winding++;
+    } else if (b.y <= p.y && side < 0) {
+      winding--;
     }
   }
-  return inside;
+  return winding !== 0;
 }
 
-/** Shoelace formula. */
-export function polygonArea(poly: Point[]): number {
+/** Shoelace formula: exact for a simple loop, doubled for one drawn twice. */
+function shoelace(poly: Point[]): number {
   let sum = 0;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     sum += poly[j].x * poly[i].y - poly[i].x * poly[j].y;
   }
   return Math.abs(sum) / 2;
+}
+
+const AREA_GRID = 64;
+
+/** Area enclosed by the loop, counting overlapping turns once (sampled). */
+function sampledArea(poly: Point[]): number {
+  const b = loopBounds(poly);
+  if (b.w === 0 || b.h === 0) return 0;
+  let hits = 0;
+  for (let i = 0; i < AREA_GRID; i++) {
+    for (let j = 0; j < AREA_GRID; j++) {
+      const p = { x: b.x + (b.w * (i + 0.5)) / AREA_GRID, y: b.y + (b.h * (j + 0.5)) / AREA_GRID };
+      if (pointInPolygon(p, poly)) hits++;
+    }
+  }
+  return (b.w * b.h * hits) / (AREA_GRID * AREA_GRID);
+}
+
+/**
+ * Area inside the loop. The shoelace value when the loop is simple; when the
+ * pen crossed its own path (drawn twice round, figure eight) it over- or
+ * under-counts, so the sampled union area is used instead.
+ */
+export function polygonArea(poly: Point[]): number {
+  const exact = shoelace(poly);
+  const sampled = sampledArea(poly);
+  return Math.abs(exact - sampled) > 0.1 * Math.max(exact, sampled) ? sampled : exact;
 }
 
 const GRID = 4;
@@ -85,6 +118,31 @@ export function circledText(boxes: WordBox[], selected: number[]): string {
     .slice(0, CIRCLE.maxWordsChars);
 }
 
+/**
+ * The page's text in reading order, capped at `maxChars`. When it is longer
+ * (a long notes block), a window of whole words centred on the first circled
+ * word, so the context is the text around the circle rather than the top.
+ */
+export function pageTextAround(boxes: WordBox[], selected: number[], maxChars: number): string {
+  const order = boxes.map((_, i) => i).sort(readingOrder(boxes));
+  const words = order.map((i) => boxes[i].text);
+  const all = words.join(" ");
+  if (all.length <= maxChars) return all;
+  const centre = selected.length ? Math.max(0, order.indexOf(selected[0])) : 0;
+  let lo = centre;
+  let hi = centre; // inclusive
+  let len = words[centre].length;
+  // Grow one word at a time on alternate sides until the next would not fit.
+  for (let left = true; ; left = !left) {
+    const canLeft = lo > 0 && len + 1 + words[lo - 1].length <= maxChars;
+    const canRight = hi < words.length - 1 && len + 1 + words[hi + 1].length <= maxChars;
+    if (!canLeft && !canRight) break;
+    if ((left && canLeft) || !canRight) len += 1 + words[--lo].length;
+    else len += 1 + words[++hi].length;
+  }
+  return words.slice(lo, hi + 1).join(" ").slice(0, maxChars);
+}
+
 /** How much of the loop's area the selected words fill, from 0 to 1. */
 export function coverage(boxes: WordBox[], selected: number[], loop: Point[]): number {
   const area = polygonArea(loop);
@@ -116,6 +174,20 @@ export function meaningfulWordCount(text: string): number {
     .split(/[^\p{L}\p{N}-]+/u)
     .map((t) => t.replace(/^-+|-+$/g, ""))
     .filter((t) => t.length >= 2 && !STOPWORDS.has(t)).length;
+}
+
+/**
+ * What a circle question searches the course with. Enough meaningful words in
+ * the circle and question: those. Too few, with a picture and a model to
+ * describe it: describe the picture first (the route fills in the text).
+ */
+export function circleSearchPlan(
+  circle: { words: string; image?: string },
+  question: string,
+  llmConfigured: boolean,
+): { describe: boolean; text: string } {
+  const thin = meaningfulWordCount(`${circle.words} ${question}`) < CIRCLE.minMeaningfulWords;
+  return { describe: thin && Boolean(circle.image) && llmConfigured, text: `${circle.words}\n${question}` };
 }
 
 /** Whether the circled words are too thin to go without a picture. */

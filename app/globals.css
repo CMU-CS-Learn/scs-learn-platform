@@ -229,6 +229,12 @@ body {
   font-size: 0.8125rem;
   color: #4b5563;
 }
+@media (max-width: 639px) {
+  .pdf-viewer-toolbar {
+    gap: 0.25rem;
+    padding: 0.375rem 0.5rem;
+  }
+}
 .pdf-viewer-pages {
   overflow-x: auto;
   /* Never a vertical scrollbar here: it would change the width that zoom is
@@ -254,6 +260,82 @@ body {
   inset: 0;
   z-index: 2;
   pointer-events: none;
+}
+/* "Circle to ask" (CircleOverlay). Drawing mode dims the page slightly. */
+.pdf-viewer-drawing .pdf-viewer-host {
+  filter: brightness(0.9);
+}
+/* The page holding an open ask card sits above its neighbours, so a card that
+   reaches past the page edge isn't covered by the next page's overlay. */
+.pdf-viewer-page:has(.circle-card) {
+  z-index: 3;
+}
+.circle-overlay-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.circle-overlay-svg.is-drawing {
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+}
+.circle-loop {
+  fill: rgb(196 18 48 / 0.08);
+  stroke: #c41230;
+  stroke-width: 3;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.circle-message {
+  position: absolute;
+  top: 0.75rem;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 1.5rem);
+  padding: 0.375rem 0.75rem;
+  border-radius: 0.375rem;
+  background: rgb(17 24 39 / 0.85);
+  color: #fff;
+  font-size: 0.8125rem;
+  text-align: center;
+}
+.circle-card {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: 18rem;
+  max-width: 100%;
+  padding: 0.75rem;
+  border: 1px solid #e5e7eb;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: #111827;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  pointer-events: auto;
+}
+.circle-card-sheet {
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 45;
+  width: auto;
+  max-width: none;
+  border-radius: 0.75rem 0.75rem 0 0;
+  padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
+}
+.circle-thumb {
+  max-width: 10rem;
+  max-height: 6rem;
+  border: 1px solid #e5e7eb;
+  border-radius: 0.25rem;
+  object-fit: contain;
+  background: #fff;
 }
 
 /* Topic lesson — three optional sections in the center content column */

@@ -1,9 +1,11 @@
 "use client";
 
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Download, Minus, Plus } from "lucide-react";
+import { Download, Eraser, Lasso, Minus, Plus } from "lucide-react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { loadPdf, renderPage } from "@/components/tutor/pdf";
+import { useCircle } from "@/components/tutor/CircleContext";
+import CircleOverlay, { type CircleState } from "@/components/tutor/CircleOverlay";
 
 // Lesson slides drawn with pdf.js, so page code can draw on and read them. If
 // anything fails, the browser's built-in viewer (an iframe) takes over.
@@ -44,6 +46,44 @@ export default function PdfSlideViewer(props: Props) {
 }
 
 function Viewer({ url, title, blockId, renderOverlay }: Props) {
+  const circleOn = useCircle().enabled;
+  // "Circle to ask": drawing mode, and the one loop this viewer keeps (with its
+  // ask card while that is open). Kept here because page overlays unmount.
+  const [drawing, setDrawing] = useState(false);
+  const [circle, setCircle] = useState<CircleState | null>(null);
+  const stopDrawing = useCallback(() => setDrawing(false), []);
+  const circleOverlay = useCallback(
+    (p: PdfOverlayPage) => (
+      <CircleOverlay
+        mode="pdf"
+        pageEl={p.wrap}
+        textEl={p.textDiv}
+        canvas={p.canvas}
+        blockId={blockId}
+        page={p.n}
+        drawing={drawing}
+        circle={circle}
+        onCircle={setCircle}
+        onDone={stopDrawing}
+      />
+    ),
+    [blockId, drawing, circle, stopDrawing],
+  );
+  const overlay = renderOverlay ?? (circleOn ? circleOverlay : undefined);
+
+  // Esc cancels: closes the ask card (dropping its loop) and leaves drawing mode.
+  const cardOpen = Boolean(circle?.capture);
+  useEffect(() => {
+    if (!drawing && !cardOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setCircle((c) => (c?.capture ? null : c));
+      setDrawing(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [drawing, cardOpen]);
+
   const pagesRef = useRef<HTMLDivElement>(null);
   const [doc, setDoc] = useState<{ pdf: PDFDocumentProxy; aspect: number } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -152,16 +192,55 @@ function Viewer({ url, title, blockId, renderOverlay }: Props) {
             <Plus size={14} />
           </button>
         </div>
-        <span className="tabular-nums">{doc ? `Page ${current} of ${doc.pdf.numPages}` : "Loading slides…"}</span>
-        <a
-          href={downloadHref(url)}
-          download
-          className="inline-flex items-center gap-1.5 rounded px-2 py-1 font-semibold btn-fill-gray-100"
-        >
-          <Download size={14} aria-hidden /> Download
-        </a>
+        <span className="whitespace-nowrap tabular-nums">
+          {doc ? (
+            <>
+              <span className="hidden sm:inline">Page </span>
+              {current}
+              <span className="hidden sm:inline"> of </span>
+              <span className="sm:hidden"> / </span>
+              {doc.pdf.numPages}
+            </>
+          ) : (
+            "Loading slides…"
+          )}
+        </span>
+        <div className="flex items-center gap-1">
+          {circleOn && circle && !circle.capture && (
+            <button
+              type="button"
+              onClick={() => setCircle(null)}
+              className="inline-flex items-center gap-1.5 rounded px-2 py-1 font-semibold btn-fill-gray-100"
+            >
+              <Eraser size={14} aria-hidden /> Clear
+            </button>
+          )}
+          {circleOn && (
+            <button
+              type="button"
+              onClick={() => {
+                if (drawing) setCircle((c) => (c?.capture ? null : c));
+                setDrawing((d) => !d);
+              }}
+              aria-pressed={drawing}
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded px-2 py-1 font-semibold ${
+                drawing ? "bg-primary text-white btn-fill-primary-dark" : "btn-fill-gray-100"
+              }`}
+            >
+              <Lasso size={14} aria-hidden /> Circle to ask
+            </button>
+          )}
+          <a
+            href={downloadHref(url)}
+            download
+            aria-label="Download"
+            className="inline-flex items-center gap-1.5 rounded px-2 py-1 font-semibold btn-fill-gray-100"
+          >
+            <Download size={14} aria-hidden /> <span className="hidden sm:inline">Download</span>
+          </a>
+        </div>
       </div>
-      <div ref={pagesRef} className="pdf-viewer-pages tutor-pdf" role="region" aria-label={title} tabIndex={0}>
+      <div ref={pagesRef} className={`pdf-viewer-pages tutor-pdf${drawing ? " pdf-viewer-drawing" : ""}`} role="region" aria-label={title} tabIndex={0}>
         {doc && width > 0 ? (
           Array.from({ length: doc.pdf.numPages }, (_, i) => (
             <Page
@@ -171,7 +250,7 @@ function Viewer({ url, title, blockId, renderOverlay }: Props) {
               width={width}
               aspect={doc.aspect}
               onError={fail}
-              renderOverlay={renderOverlay}
+              renderOverlay={overlay}
             />
           ))
         ) : (

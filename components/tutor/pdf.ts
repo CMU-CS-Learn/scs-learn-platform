@@ -12,9 +12,9 @@ export async function loadPdf(
   url: string,
   signal?: AbortSignal
 ): Promise<{ pdf: PDFDocumentProxy; destroy: () => void }> {
-  const pdfjs = await import("pdfjs-dist");
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   signal?.throwIfAborted();
-  pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
+  pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url).toString();
   const task = pdfjs.getDocument({ url });
   const destroy = () => void task.destroy();
   signal?.addEventListener("abort", destroy, { once: true });
@@ -46,7 +46,7 @@ export async function renderPage(
   textDiv: HTMLDivElement;
   textLayer: TextLayer;
 }> {
-  const pdfjs = await import("pdfjs-dist");
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const page = await pdf.getPage(n);
   signal?.throwIfAborted();
   const scale = width / page.getViewport({ scale: 1 }).width;

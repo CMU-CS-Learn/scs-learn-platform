@@ -7,6 +7,11 @@ import { loadPdf, renderPage } from "@/components/tutor/pdf";
 import { useCircle } from "@/components/tutor/CircleContext";
 import CircleOverlay from "@/components/tutor/CircleOverlay";
 import { CircleButtons, useCircleSession } from "@/components/tutor/CircleControls";
+import { useMarkup } from "@/components/tutor/MarkupContext";
+import { cropToJpeg, wordBoxesFromTextLayer } from "@/components/tutor/circle-dom";
+import { pageTextAround } from "@/lib/tutor/circle";
+import { MARKUP } from "@/lib/tutor/config";
+import type { ViewPayload } from "@/lib/tutor/prompt";
 
 // Lesson slides drawn with pdf.js, so page code can draw on and read them. If
 // anything fails, the browser's built-in viewer (an iframe) takes over.
@@ -39,6 +44,19 @@ const ZOOMS = [0.75, 1, 1.25, 1.5, 2];
 function downloadHref(url: string): string {
   if (!url.includes("/storage/v1/object/")) return url;
   return `${url}${url.includes("?") ? "&" : "?"}download=`;
+}
+
+/** Page `n` as the tutor is told about it; null while it isn't drawn. */
+function readPage(pages: HTMLElement, blockId: string, n: number): ViewPayload | null {
+  const wrap = pages.querySelector<HTMLElement>(`.tutor-pdf-page[data-page="${n}"]`);
+  const canvas = wrap?.querySelector("canvas");
+  const textDiv = wrap?.querySelector<HTMLElement>(".textLayer");
+  if (!wrap || !canvas || !textDiv) return null;
+  const pageText = pageTextAround(wordBoxesFromTextLayer(textDiv, wrap), [], MARKUP.maxPageTextChars);
+  const image = MARKUP.images
+    ? cropToJpeg(canvas, { x: 0, y: 0, w: 1, h: 1 }, MARKUP.imageMaxSide, MARKUP.maxImageChars)
+    : "";
+  return { lessonBlockId: blockId, page: n, pageText, ...(image && { image }) };
 }
 
 export default function PdfSlideViewer(props: Props) {
@@ -75,6 +93,13 @@ function Viewer({ url, title, blockId, renderOverlay }: Props) {
   const [containerWidth, setContainerWidth] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [current, setCurrent] = useState(1);
+
+  const { register } = useMarkup();
+  useEffect(() => {
+    const el = pagesRef.current;
+    if (!el || failed) return;
+    return register({ blockId, el, read: () => readPage(el, blockId, current) });
+  }, [register, blockId, current, failed]);
 
   const fail = useCallback((e: unknown) => {
     console.warn("lesson PDF viewer, falling back to the built-in viewer", e);

@@ -1,4 +1,5 @@
 import { CircleProvider } from "@/components/tutor/CircleContext";
+import { MarkupProvider } from "@/components/tutor/MarkupContext";
 import TutorSidebar from "@/components/tutor/TutorSidebar";
 import { listTutorCourses } from "@/lib/tutor/server";
 
@@ -22,10 +23,13 @@ export default async function StudentCourseLayout({
   } catch {
     tutorCourse = null;
   }
+  const onPage = Boolean(tutorCourse?.platformCourseCode);
   return (
-    <CircleProvider enabled={Boolean(tutorCourse?.platformCourseCode)}>
-      {children}
-      {tutorCourse && <TutorSidebar course={tutorCourse} />}
+    <CircleProvider enabled={onPage}>
+      <MarkupProvider enabled={onPage}>
+        {children}
+        {tutorCourse && <TutorSidebar course={tutorCourse} />}
+      </MarkupProvider>
     </CircleProvider>
   );
 }

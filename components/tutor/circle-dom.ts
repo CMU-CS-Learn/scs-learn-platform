@@ -69,18 +69,23 @@ export function wordBoxesFromElement(root: HTMLElement): WordBox[] {
 
 /**
  * The part of `canvas` inside `bounds` (fractions) as a base64 JPEG without the
- * `data:` prefix: long side at most `CIRCLE.imageMaxSide`, quality 0.85, and
- * shrunk further if it would exceed `CIRCLE.maxImageChars`. Empty if the canvas
+ * `data:` prefix: long side at most `maxSide`, quality 0.85, and shrunk
+ * further if it would exceed `maxChars`. Empty if the canvas
  * has been released (width 0) or can't be read.
  */
-export function cropToJpeg(canvas: HTMLCanvasElement, bounds: { x: number; y: number; w: number; h: number }): string {
+export function cropToJpeg(
+  canvas: HTMLCanvasElement,
+  bounds: { x: number; y: number; w: number; h: number },
+  maxSide: number = CIRCLE.imageMaxSide,
+  maxChars: number = CIRCLE.maxImageChars,
+): string {
   if (!canvas.width || !canvas.height) return "";
   const clamp = (v: number) => Math.min(1, Math.max(0, v));
   const x0 = clamp(bounds.x) * canvas.width;
   const y0 = clamp(bounds.y) * canvas.height;
   const sw = Math.max(1, clamp(bounds.x + bounds.w) * canvas.width - x0);
   const sh = Math.max(1, clamp(bounds.y + bounds.h) * canvas.height - y0);
-  let scale = Math.min(1, CIRCLE.imageMaxSide / Math.max(sw, sh));
+  let scale = Math.min(1, maxSide / Math.max(sw, sh));
   const out = document.createElement("canvas");
   try {
     for (let tries = 0; tries < 5; tries++) {
@@ -92,7 +97,7 @@ export function cropToJpeg(canvas: HTMLCanvasElement, bounds: { x: number; y: nu
       ctx.fillRect(0, 0, out.width, out.height);
       ctx.drawImage(canvas, x0, y0, sw, sh, 0, 0, out.width, out.height);
       const data = out.toDataURL("image/jpeg", 0.85).slice("data:image/jpeg;base64,".length);
-      if (data.length <= CIRCLE.maxImageChars) return data;
+      if (data.length <= maxChars) return data;
       scale *= 0.75;
     }
     return "";

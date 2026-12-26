@@ -8,6 +8,8 @@ import PdfSlideViewer from "@/components/lesson/PdfSlideViewer";
 import { useCircle } from "@/components/tutor/CircleContext";
 import CircleOverlay from "@/components/tutor/CircleOverlay";
 import { CircleButtons, useCircleSession } from "@/components/tutor/CircleControls";
+import { useMarkup } from "@/components/tutor/MarkupContext";
+import { MARKUP } from "@/lib/tutor/config";
 
 export type TopicLessonBlock = {
   id: string;
@@ -143,6 +145,20 @@ function LessonContentPanel({ block }: { block: TopicLessonBlock }) {
   const { drawing, circle, setCircle, stopDrawing } = session;
   // The words are read from, and the loop drawn over, this element.
   const [notesEl, setNotesEl] = useState<HTMLDivElement | null>(null);
+  // Tells the tutor these notes are open. `register` does nothing without it.
+  const { register } = useMarkup();
+  useEffect(() => {
+    if (!notesEl) return;
+    return register({
+      blockId: block.id,
+      el: notesEl,
+      read: () => ({
+        lessonBlockId: block.id,
+        page: null,
+        pageText: notesEl.innerText.slice(0, MARKUP.maxPageTextChars),
+      }),
+    });
+  }, [register, block.id, notesEl]);
   // Memoised so drawing doesn't make React rewrite the notes' HTML.
   const notes = useMemo(
     () =>

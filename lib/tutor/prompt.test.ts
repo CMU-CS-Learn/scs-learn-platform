@@ -228,7 +228,7 @@ test("toSources says where each chunk sits relative to the open page", () => {
 test("markup addendum offers box marks only with an image", () => {
   const without = buildMarkupAddendum({ withImage: false });
   assert.match(without, /⟦mark/);
-  assert.match(without, /at most 3/);
+  assert.match(without, /add 1 to 3 marks/);
   assert.match(without, /circled page text is excerpt 0/);
   assert.match(without, /quiz answer/);
   assert.doesNotMatch(without, /box=/);
@@ -272,4 +272,39 @@ test("sanitizeHistory caps an answer before stripping its tags", () => {
   );
   assert.ok(performance.now() - started < 200);
   assert.equal(h[1].content, "abc"); // only the first 20 characters are read, then trimmed
+});
+
+test("markup addendum asks for marks instead of leaving them optional", () => {
+  const p = buildMarkupAddendum({ withImage: false });
+  assert.match(p, /refers to something visible on the open page or an excerpt, add 1 to 3 marks/);
+  assert.match(p, /use none only when nothing on the page is relevant/);
+  assert.doesNotMatch(p, /Marks are optional/);
+});
+
+test("markup addendum makes an open page the primary source, over 'How to answer'", () => {
+  const p = buildMarkupAddendum({ withImage: true, withOpenPage: true });
+  assert.match(p, /these rules take precedence over "How to answer" wherever they differ/);
+  assert.match(p, /<open_page> and the page image are course material and the primary source/);
+  assert.match(p, /"this slide", "here", "this diagram"/);
+  assert.match(p, /explain what the image shows \(diagram, arrows, colors\) directly/);
+  assert.match(p, /does not seem to cover it does not apply to questions about the open page/);
+  assert.match(p, /Never comment on what the course excerpts do or don't contain/);
+});
+
+test("open page rules mention the image only when it is sent, and are absent without a page", () => {
+  const textOnly = buildMarkupAddendum({ withImage: false, withOpenPage: true });
+  assert.match(textOnly, /<open_page> is course material and the primary source/);
+  assert.doesNotMatch(textOnly, /page image are course material|what the image shows/);
+  assert.doesNotMatch(buildMarkupAddendum({ withImage: false }), /take precedence|primary source/);
+});
+
+test("buildViewContent says what the image is, only when it sends one", () => {
+  const label = /The image is a picture of excerpt 0, the open page\./;
+  const textOf = (withImage: boolean) => {
+    const block = buildViewContent("why?", [], { ...view, image: "QUJD" }, withImage).at(-1);
+    assert.ok(block?.type === "text");
+    return block.text;
+  };
+  assert.match(textOf(true), label);
+  assert.doesNotMatch(textOf(false), label);
 });

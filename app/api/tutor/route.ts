@@ -221,7 +221,7 @@ export async function POST(request: Request) {
         const system = [
           buildSystemPrompt(course),
           circle ? CIRCLE_SYSTEM_ADDENDUM : null,
-          MARKUP.enabled ? buildMarkupAddendum({ withImage }) : null,
+          MARKUP.enabled ? buildMarkupAddendum({ withImage, withOpenPage: openPage !== null }) : null,
         ]
           .filter(Boolean)
           .join("\n\n");

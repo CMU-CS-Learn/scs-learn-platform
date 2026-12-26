@@ -230,25 +230,50 @@ export function buildViewContent(
   withImage: boolean,
 ): Anthropic.ContentBlockParam[] {
   const openPage = `<open_page source="excerpt 0, the page the student is looking at">\n${escapeTags(view.pageText)}\n</open_page>`;
+  const sendImage = withImage && Boolean(view.image);
+  const label = sendImage ? "The image is a picture of excerpt 0, the open page.\n\n" : "";
   const content: Anthropic.ContentBlockParam[] = [
-    { type: "text", text: `${openPage}\n\n${buildQuestionMessage(question, chunks)}` },
+    { type: "text", text: `${label}${openPage}\n\n${buildQuestionMessage(question, chunks)}` },
   ];
-  if (withImage && view.image) {
+  if (sendImage && view.image) {
     content.unshift({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: view.image } });
   }
   return content;
 }
 
 /** Added to the system prompt so Claude can point at the lesson while it explains. */
-export function buildMarkupAddendum({ withImage }: { withImage: boolean }): string {
-  const rules = [
+export function buildMarkupAddendum({
+  withImage,
+  withOpenPage = false,
+}: {
+  withImage: boolean;
+  withOpenPage?: boolean;
+}): string {
+  const rules: string[] = [];
+  if (withOpenPage) {
+    // Without the precedence line, "answer only from the excerpts" wins and
+    // Claude says the page in front of the student is not covered.
+    const material = withImage ? "<open_page> and the page image are" : "<open_page> is";
+    rules.push(
+      "Open page:",
+      '- When an open page is present, these rules take precedence over "How to answer" wherever they differ.',
+      `- ${material} course material and the primary source when the question is about what the student is looking at ("this slide", "here", "this diagram"): answer from it, even when the course excerpts do not mention the topic.`,
+    );
+    if (withImage) rules.push("- For such questions, explain what the image shows (diagram, arrows, colors) directly.");
+    rules.push(
+      "- The rule to say that this course's material does not seem to cover it does not apply to questions about the open page.",
+      "- Never comment on what the course excerpts do or don't contain. If they add nothing, cite none and don't mention them.",
+      "",
+    );
+  }
+  rules.push(
     "Marking the lesson:",
-    `- You may add at most ${MARKUP.maxMarks} marks when pointing at the lesson helps. Marks are optional. The student sees them drawn on the page, not as text.`,
+    `- When your answer refers to something visible on the open page or an excerpt, add 1 to ${MARKUP.maxMarks} marks pointing at it; use none only when nothing on the page is relevant. The student sees them drawn on the page, not as text.`,
     '- Write a mark as ⟦mark <n> <style> "<words>"⟧, right after the sentence it illustrates. <n> is the excerpt number; <style> is highlight, underline, circle or arrow. Example: The table is filled row by row. ⟦mark 2 underline "fill the table row by row"⟧',
     "- <words> are 1 to 12 words copied exactly from that excerpt.",
     "- Excerpt 0 is <open_page>, the page the student is looking at. For a circled question, the circled page text is excerpt 0.",
     "- <open_page> is course material: you may answer from it. Mark it by number 0, but never cite it as [0].",
-  ];
+  );
   if (withImage) {
     rules.push(
       "- To point at a picture region without words on excerpt 0, and only then, write ⟦mark 0 <style> box=<x0>,<y0>,<x1>,<y1>⟧: fractions from 0 to 1 of the page image, from its top-left corner.",

@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Download, Minus, Plus } from "lucide-react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { loadPdf, renderPage } from "@/components/tutor/pdf";
@@ -8,6 +8,7 @@ import { useCircle } from "@/components/tutor/CircleContext";
 import CircleOverlay from "@/components/tutor/CircleOverlay";
 import { CircleButtons, useCircleSession } from "@/components/tutor/CircleControls";
 import { useMarkup } from "@/components/tutor/MarkupContext";
+import MarksOverlay, { ClearMarksButton } from "@/components/tutor/MarksOverlay";
 import { cropToJpeg, wordBoxesFromTextLayer } from "@/components/tutor/circle-dom";
 import { pageTextAround } from "@/lib/tutor/circle";
 import { MARKUP } from "@/lib/tutor/config";
@@ -68,24 +69,32 @@ function Viewer({ url, title, blockId, renderOverlay }: Props) {
   const circleOn = useCircle().enabled;
   const session = useCircleSession();
   const { drawing, circle, setCircle, stopDrawing } = session;
-  const circleOverlay = useCallback(
+  const { enabled: markupOn, register, marks, clear, registerScroll } = useMarkup();
+  const blockMarks = useMemo(() => marks.filter((m) => m.blockId === blockId), [marks, blockId]);
+  const tutorOverlay = useCallback(
     (p: PdfOverlayPage) => (
-      <CircleOverlay
-        mode="pdf"
-        pageEl={p.wrap}
-        textEl={p.textDiv}
-        canvas={p.canvas}
-        blockId={blockId}
-        page={p.n}
-        drawing={drawing}
-        circle={circle}
-        onCircle={setCircle}
-        onDone={stopDrawing}
-      />
+      <>
+        {/* First, so the loop and its ask card are drawn above the marks. */}
+        <MarksOverlay pageEl={p.wrap} textEl={p.textDiv} page={p.n} marks={blockMarks} />
+        {circleOn && (
+          <CircleOverlay
+            mode="pdf"
+            pageEl={p.wrap}
+            textEl={p.textDiv}
+            canvas={p.canvas}
+            blockId={blockId}
+            page={p.n}
+            drawing={drawing}
+            circle={circle}
+            onCircle={setCircle}
+            onDone={stopDrawing}
+          />
+        )}
+      </>
     ),
-    [blockId, drawing, circle, setCircle, stopDrawing],
+    [blockMarks, circleOn, blockId, drawing, circle, setCircle, stopDrawing],
   );
-  const overlay = renderOverlay ?? (circleOn ? circleOverlay : undefined);
+  const overlay = renderOverlay ?? (circleOn || markupOn ? tutorOverlay : undefined);
 
   const pagesRef = useRef<HTMLDivElement>(null);
   const [doc, setDoc] = useState<{ pdf: PDFDocumentProxy; aspect: number } | null>(null);
@@ -94,12 +103,22 @@ function Viewer({ url, title, blockId, renderOverlay }: Props) {
   const [zoom, setZoom] = useState(1);
   const [current, setCurrent] = useState(1);
 
-  const { register } = useMarkup();
   useEffect(() => {
     const el = pagesRef.current;
     if (!el || failed) return;
     return register({ blockId, el, read: () => readPage(el, blockId, current) });
   }, [register, blockId, current, failed]);
+
+  // "Shown on slide N": runs only when the student clicks it.
+  useEffect(() => {
+    if (failed) return;
+    return registerScroll(blockId, (mark) => {
+      // The pages container's children are the page boxes, in order.
+      const box = mark.pages && pagesRef.current?.children[mark.pages[0] - 1];
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      box?.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+    });
+  }, [registerScroll, blockId, failed]);
 
   const fail = useCallback((e: unknown) => {
     console.warn("lesson PDF viewer, falling back to the built-in viewer", e);
@@ -216,6 +235,7 @@ function Viewer({ url, title, blockId, renderOverlay }: Props) {
           )}
         </span>
         <div className="flex items-center gap-1">
+          {blockMarks.length > 0 && <ClearMarksButton onClick={clear} />}
           {circleOn && <CircleButtons {...session} />}
           <a
             href={downloadHref(url)}

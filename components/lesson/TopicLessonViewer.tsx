@@ -9,6 +9,7 @@ import { useCircle } from "@/components/tutor/CircleContext";
 import CircleOverlay from "@/components/tutor/CircleOverlay";
 import { CircleButtons, useCircleSession } from "@/components/tutor/CircleControls";
 import { useMarkup } from "@/components/tutor/MarkupContext";
+import MarksOverlay, { ClearMarksButton } from "@/components/tutor/MarksOverlay";
 import { MARKUP } from "@/lib/tutor/config";
 
 export type TopicLessonBlock = {
@@ -146,7 +147,8 @@ function LessonContentPanel({ block }: { block: TopicLessonBlock }) {
   // The words are read from, and the loop drawn over, this element.
   const [notesEl, setNotesEl] = useState<HTMLDivElement | null>(null);
   // Tells the tutor these notes are open. `register` does nothing without it.
-  const { register } = useMarkup();
+  const { enabled: markupOn, register, marks, clear } = useMarkup();
+  const blockMarks = useMemo(() => marks.filter((m) => m.blockId === block.id), [marks, block.id]);
   useEffect(() => {
     if (!notesEl) return;
     return register({
@@ -175,28 +177,34 @@ function LessonContentPanel({ block }: { block: TopicLessonBlock }) {
   if (!notes) {
     return <p className="text-sm text-gray-500">No lesson content in this lesson.</p>;
   }
-  if (!circleOn) return notes;
+  if (!circleOn && !markupOn) return notes;
 
   return (
     <div data-block-id={block.id}>
-      <div className="pdf-viewer-toolbar circle-notes-toolbar">
-        <CircleButtons {...session} />
-      </div>
+      {(circleOn || blockMarks.length > 0) && (
+        <div className="pdf-viewer-toolbar circle-notes-toolbar">
+          {blockMarks.length > 0 && <ClearMarksButton onClick={clear} />}
+          {circleOn && <CircleButtons {...session} />}
+        </div>
+      )}
       <div className={`circle-notes${drawing ? " is-drawing" : ""}`}>
         {notes}
         {notesEl && (
           <div className="pdf-viewer-overlay">
-            <CircleOverlay
-              mode="notes"
-              pageEl={notesEl}
-              textEl={notesEl}
-              blockId={block.id}
-              page={null}
-              drawing={drawing}
-              circle={circle}
-              onCircle={setCircle}
-              onDone={stopDrawing}
-            />
+            <MarksOverlay pageEl={notesEl} textEl={notesEl} page={null} marks={blockMarks} />
+            {circleOn && (
+              <CircleOverlay
+                mode="notes"
+                pageEl={notesEl}
+                textEl={notesEl}
+                blockId={block.id}
+                page={null}
+                drawing={drawing}
+                circle={circle}
+                onCircle={setCircle}
+                onDone={stopDrawing}
+              />
+            )}
           </div>
         )}
       </div>

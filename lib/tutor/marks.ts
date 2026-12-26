@@ -38,7 +38,7 @@ export function parseMarkTag(tag: string): Mark | null {
 const TAG = String.raw`⟦mark(?:\s[^⟦⟧]{0,${MARKUP.maxTagChars - 7}})?⟧`;
 const IS_TAG = new RegExp(`^${TAG}$`);
 const UNCLOSED = new RegExp(String.raw`⟦mark(?:\s[^⟦⟧]{0,${MARKUP.maxTagChars - 6}})?$`);
-const TAG_RUN = new RegExp(`(?: *${TAG})+ *`, "g");
+const ANY_TAG = new RegExp(TAG);
 
 /**
  * Splits streamed answer text into visible text and marks. A `⟦` is held back
@@ -96,11 +96,30 @@ export function createMarkStream(maxMarks: number = MARKUP.maxMarks) {
   return { push, end };
 }
 
-/** A finished answer without its tags; spaces around a removed tag collapse. */
+/**
+ * A finished answer without its tags; spaces around a removed tag collapse.
+ * Linear time: it also runs on history sent by the client.
+ */
 export function stripMarks(text: string): string {
-  return text
-    .replace(TAG_RUN, (run) => (run.replace(/⟦[^⟦⟧]*⟧/g, "") ? " " : ""))
-    .replace(UNCLOSED, "");
+  // A regex such as / *TAG/ would backtrack quadratically over long space runs,
+  // so split on the tags and trim the spaces beside them by hand.
+  const parts = text.split(ANY_TAG);
+  const last = parts.length - 1;
+  let out = "";
+  let spaced = false; // the run of tags being removed had a space beside it
+  for (let i = 0; i <= last; i++) {
+    const part = parts[i];
+    let from = 0;
+    let to = part.length;
+    if (i > 0) while (from < to && part[from] === " ") from++;
+    if (i < last) while (to > from && part[to - 1] === " ") to--;
+    if (from > 0) spaced = true;
+    if (i > 0 && i < last && from === to) continue; // the run goes on
+    if (i > 0 && spaced) out += " ";
+    out += part.slice(from, to);
+    spaced = to < part.length;
+  }
+  return out.replace(UNCLOSED, "");
 }
 
 // As in highlight.ts.

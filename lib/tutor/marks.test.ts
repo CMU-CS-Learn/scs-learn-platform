@@ -154,3 +154,14 @@ test("maxTagChars is the longest tag, in the stream and in stripMarks", () => {
     assert.equal(stripMarks(tag(len)), kept);
   }
 });
+
+test("stripMarks is linear on long hostile input", () => {
+  const n = 1_000_000;
+  const tag = '⟦mark 1 circle "a"⟧';
+  for (const input of ["⟦".repeat(n), "⟦mark ".repeat(n / 6), " ".repeat(n) + "x" + tag, `${tag}${" ".repeat(n)}x`]) {
+    const started = performance.now();
+    stripMarks(input);
+    const ms = performance.now() - started;
+    assert.ok(ms < 200, `took ${Math.round(ms)} ms`);
+  }
+});

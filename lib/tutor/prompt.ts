@@ -286,9 +286,11 @@ export function sanitizeHistory(raw: unknown, maxExchanges: number, maxChars: nu
   for (const t of raw) {
     if (!t || typeof t !== "object") continue;
     const role = (t as { role?: unknown }).role;
-    const raw = (t as { content?: unknown }).content;
-    if ((role !== "user" && role !== "assistant") || typeof raw !== "string") continue;
-    const content = role === "assistant" ? stripMarks(raw).trim() : raw;
+    const text = (t as { content?: unknown }).content;
+    if ((role !== "user" && role !== "assistant") || typeof text !== "string") continue;
+    // Capped before stripping: history is client input of any size. The slack
+    // leaves room for the tags that are removed.
+    const content = role === "assistant" ? stripMarks(text.slice(0, maxChars * 2)).trim() : text;
     if (!content.trim()) continue;
     const prev = turns[turns.length - 1];
     if (prev && prev.role === role) turns.pop(); // keep alternation: later turn wins

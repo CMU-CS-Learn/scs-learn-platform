@@ -258,3 +258,18 @@ test("sanitizeHistory strips mark tags from assistant turns", () => {
   );
   assert.equal(h[1].content, "See this.");
 });
+
+test("sanitizeHistory caps an answer before stripping its tags", () => {
+  const tag = '⟦mark 1 circle "a"⟧';
+  const started = performance.now();
+  const h = sanitizeHistory(
+    [
+      { role: "user", content: "q" },
+      { role: "assistant", content: "abc" + " ".repeat(1_000_000) + "x" + tag },
+    ],
+    6,
+    10,
+  );
+  assert.ok(performance.now() - started < 200);
+  assert.equal(h[1].content, "abc"); // only the first 20 characters are read, then trimmed
+});

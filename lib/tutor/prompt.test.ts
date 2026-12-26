@@ -308,3 +308,17 @@ test("buildViewContent says what the image is, only when it sends one", () => {
   assert.match(textOf(true), label);
   assert.doesNotMatch(textOf(false), label);
 });
+
+test("markup addendum wants words copied from the text and marks beside their sentence", () => {
+  const p = buildMarkupAddendum({ withImage: false });
+  assert.match(p, /<words> must be copied character for character from the excerpt's text \(for excerpt 0, from <open_page>\)/);
+  assert.match(p, /Never describe a picture in <words>/);
+  assert.match(p, /right after the sentence it illustrates, never all at the end/);
+});
+
+test("markup addendum sends picture parts to box marks, with an example", () => {
+  const p = buildMarkupAddendum({ withImage: true });
+  assert.match(p, /To point at part of the picture \(an arrow, a path, a node, a curve, a region of a diagram\), use box=/);
+  assert.match(p, /bounds read off the image/);
+  assert.match(p, /⟦mark 0 circle box=0\.30,0\.25,0\.70,0\.80⟧/);
+});

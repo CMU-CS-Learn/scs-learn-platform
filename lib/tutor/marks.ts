@@ -38,6 +38,9 @@ export function parseMarkTag(tag: string): Mark | null {
 const TAG = String.raw`⟦mark(?:\s[^⟦⟧]{0,${MARKUP.maxTagChars - 7}})?⟧`;
 const IS_TAG = new RegExp(`^${TAG}$`);
 const UNCLOSED = new RegExp(String.raw`⟦mark(?:\s[^⟦⟧]{0,${MARKUP.maxTagChars - 6}})?$`);
+// At the end of a stream a tag stops at its line, so that a note the server
+// sends after a cut-off answer survives.
+const CUT_OFF = new RegExp(String.raw`⟦mark(?:\s[^⟦⟧\n]{0,${MARKUP.maxTagChars - 6}})?(?=\n|$)`);
 const ANY_TAG = new RegExp(TAG);
 
 /**
@@ -88,7 +91,7 @@ export function createMarkStream(maxMarks: number = MARKUP.maxMarks) {
 
   /** The stream is over: an unfinished tag is dropped, other held text kept. */
   function end(): { text: string; marks: Mark[] } {
-    const text = held.replace(UNCLOSED, "");
+    const text = held.replace(CUT_OFF, "");
     held = "";
     return { text, marks: [] };
   }
@@ -120,6 +123,36 @@ export function stripMarks(text: string): string {
     spaced = to < part.length;
   }
   return out.replace(UNCLOSED, "");
+}
+
+export type PlaceContext = {
+  sources: {
+    n: number;
+    viewable: boolean;
+    place: { openBlock: boolean; pageStart: number | null; pageEnd: number | null };
+  }[];
+  /** Where excerpt 0 is: the open view, or the circled page. */
+  openBlock: { blockId: string; page: number | null } | null;
+  /** The server took excerpt 0; always true for a circle. */
+  openAccepted: boolean;
+};
+
+export type Placement =
+  | { kind: "open"; blockId: string; pages: [number, number] | null }
+  | { kind: "remote"; sourceN: number }
+  | { kind: "drop" };
+
+/** Where a mark is drawn: on the open lesson, in another source, or nowhere. */
+export function placeMark(mark: Mark, { sources, openBlock, openAccepted }: PlaceContext): Placement {
+  const onOpen = (start: number | null, end: number | null): Placement =>
+    openBlock
+      ? { kind: "open", blockId: openBlock.blockId, pages: start !== null && end !== null ? [start, end] : null }
+      : { kind: "drop" };
+  if (mark.n === 0) return openAccepted ? onOpen(openBlock?.page ?? null, openBlock?.page ?? null) : { kind: "drop" };
+  const source = sources.find((s) => s.n === mark.n);
+  if (!source) return { kind: "drop" };
+  if (source.place.openBlock) return onOpen(source.place.pageStart, source.place.pageEnd);
+  return source.viewable ? { kind: "remote", sourceN: source.n } : { kind: "drop" };
 }
 
 // As in highlight.ts.

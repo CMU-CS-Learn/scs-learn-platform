@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { WordBox } from "./circle.ts";
 import { MARKUP, TUTOR } from "./config.ts";
-import { createMarkStream, findPhrase, lineRects, parseMarkTag, stripMarks } from "./marks.ts";
+import { createMarkStream, findPhrase, lineRects, parseMarkTag, placeMark, stripMarks } from "./marks.ts";
 
 test("config defaults", () => {
   assert.equal(MARKUP.maxMarks, 3);
@@ -164,4 +164,43 @@ test("stripMarks is linear on long hostile input", () => {
     const ms = performance.now() - started;
     assert.ok(ms < 200, `took ${Math.round(ms)} ms`);
   }
+});
+
+const placeCtx = {
+  sources: [
+    { n: 1, viewable: true, place: { openBlock: true, pageStart: 3, pageEnd: 4 } },
+    { n: 2, viewable: true, place: { openBlock: true, pageStart: null, pageEnd: null } },
+    { n: 3, viewable: true, place: { openBlock: false, pageStart: 7, pageEnd: 7 } },
+    { n: 4, viewable: false, place: { openBlock: false, pageStart: null, pageEnd: null } },
+  ],
+  openBlock: { blockId: "b", page: 5 },
+  openAccepted: true,
+};
+const onExcerpt = (n: number) => ({ n, style: "circle" as const, words: "a" });
+
+test("placeMark: excerpt 0 goes to the open page only when it was accepted", () => {
+  assert.deepEqual(placeMark(onExcerpt(0), placeCtx), { kind: "open", blockId: "b", pages: [5, 5] });
+  const notes = { ...placeCtx, openBlock: { blockId: "b", page: null } };
+  assert.deepEqual(placeMark(onExcerpt(0), notes), { kind: "open", blockId: "b", pages: null });
+  assert.deepEqual(placeMark(onExcerpt(0), { ...placeCtx, openAccepted: false }), { kind: "drop" });
+  assert.deepEqual(placeMark(onExcerpt(0), { ...placeCtx, openBlock: null }), { kind: "drop" });
+});
+
+test("placeMark: a source in the open block is marked on the lesson", () => {
+  assert.deepEqual(placeMark(onExcerpt(1), placeCtx), { kind: "open", blockId: "b", pages: [3, 4] });
+  assert.deepEqual(placeMark(onExcerpt(2), placeCtx), { kind: "open", blockId: "b", pages: null });
+  assert.deepEqual(placeMark(onExcerpt(1), { ...placeCtx, openBlock: null }), { kind: "drop" });
+});
+
+test("placeMark: other sources are remote when viewable; unknown ones are dropped", () => {
+  assert.deepEqual(placeMark(onExcerpt(3), placeCtx), { kind: "remote", sourceN: 3 });
+  assert.deepEqual(placeMark(onExcerpt(4), placeCtx), { kind: "drop" });
+  assert.deepEqual(placeMark(onExcerpt(9), placeCtx), { kind: "drop" });
+});
+
+test("end() drops a cut-off tag but keeps a note sent on the lines after it", () => {
+  const stream = createMarkStream();
+  assert.equal(stream.push("Text ⟦mark 1 cir").text, "Text ");
+  assert.equal(stream.push(" …\n\n(Answer cut short.)").text, "");
+  assert.equal(stream.end().text, "\n\n(Answer cut short.)");
 });

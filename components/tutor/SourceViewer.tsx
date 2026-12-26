@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, FileText } from "lucide-react";
 import { locateChunk, locateInText, type PageItems } from "@/lib/tutor/highlight";
+import type { Mark } from "@/lib/tutor/marks";
 import { loadPdf, renderPage } from "./pdf";
 
 // Shows the document a tutor source came from, with the source's chunk
@@ -16,7 +17,17 @@ type SourceDocument =
 
 const pageLabel = (a: number, b: number) => (a === b ? `page ${a}` : `pages ${a}–${b}`);
 
-export default function SourceViewer({ chunkId, label, onClose }: { chunkId: string; label: string; onClose: () => void }) {
+export default function SourceViewer({
+  chunkId,
+  label,
+  onClose,
+}: {
+  chunkId: string;
+  label: string;
+  onClose: () => void;
+  /** The tutor's marks on this source; not drawn yet. */
+  marks?: Mark[];
+}) {
   const [doc, setDoc] = useState<SourceDocument | null>(null);
   const [error, setError] = useState<string | null>(null);
 

@@ -1,15 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { ArrowLeft, FileText } from "lucide-react";
 import { locateChunk, locateInText, type PageItems } from "@/lib/tutor/highlight";
 import type { Mark } from "@/lib/tutor/marks";
+import MarksOverlay from "./MarksOverlay";
+import type { PlacedMark } from "./MarkupContext";
 import { loadPdf, renderPage } from "./pdf";
 
 // Shows the document a tutor source came from, with the source's chunk
 // highlighted. PDFs are drawn with pdf.js inside our own page (canvas + text
 // layer), because the browser's built-in PDF viewer, used on the lesson page,
-// cannot be reached from page code. Notes are shown as text.
+// cannot be reached from page code. Notes are shown as text. The tutor's marks
+// on the source, if any, are drawn over it.
 
 type SourceDocument =
   | { kind: "pdf"; url: string; fileName: string; pageStart: number; pageEnd: number; text: string }
@@ -17,15 +21,48 @@ type SourceDocument =
 
 const pageLabel = (a: number, b: number) => (a === b ? `page ${a}` : `pages ${a}–${b}`);
 
+/** Stands in for a lesson block: these marks stay out of the lesson's MarkupContext. */
+const VIEWER_BLOCK = "source-viewer";
+
+/** The answer's marks as MarksOverlay takes them. Area marks are of the open page only. */
+function usePlacedMarks(marks: Mark[] | undefined, start: number | null, end: number | null): PlacedMark[] {
+  return useMemo(() => {
+    const pages: PlacedMark["pages"] = start !== null && end !== null ? [start, end] : null;
+    return (marks ?? [])
+      .filter((m) => !m.box)
+      .map((m, i) => ({ ...m, id: `${VIEWER_BLOCK}:${i}`, blockId: VIEWER_BLOCK, pages }));
+  }, [marks, start, end]);
+}
+
+/**
+ * Scrolls to the first mark drawn inside `ref`, once. Marks are drawn after the
+ * passage has been scrolled to, so this wins; if none is found, that stays.
+ */
+function useScrollToFirstMark(ref: RefObject<HTMLElement | null>, marks: PlacedMark[]) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !marks.length) return;
+    const observer = new MutationObserver(() => {
+      const shape = el.querySelector(".marks-overlay-svg > *");
+      if (!shape) return;
+      observer.disconnect();
+      shape.scrollIntoView({ block: "center" });
+    });
+    observer.observe(el, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [ref, marks]);
+}
+
 export default function SourceViewer({
   chunkId,
   label,
   onClose,
+  marks,
 }: {
   chunkId: string;
   label: string;
   onClose: () => void;
-  /** The tutor's marks on this source; not drawn yet. */
+  /** The tutor's marks on this source. */
   marks?: Mark[];
 }) {
   const [doc, setDoc] = useState<SourceDocument | null>(null);
@@ -68,16 +105,20 @@ export default function SourceViewer({
           <span className="h-2 w-2 animate-pulse rounded-full bg-primary" /> Opening the document…
         </p>
       ) : doc.kind === "pdf" ? (
-        <PdfPages doc={doc} />
+        <PdfPages doc={doc} marks={marks} />
       ) : (
-        <NotesText doc={doc} />
+        <NotesText doc={doc} marks={marks} />
       )}
     </div>
   );
 }
 
-function PdfPages({ doc }: { doc: Extract<SourceDocument, { kind: "pdf" }> }) {
+function PdfPages({ doc, marks }: { doc: Extract<SourceDocument, { kind: "pdf" }>; marks?: Mark[] }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const placed = usePlacedMarks(marks, doc.pageStart, doc.pageEnd);
+  useScrollToFirstMark(containerRef, placed);
+  // The chunk's own pages, once drawn: where marks can go.
+  const [markable, setMarkable] = useState<{ page: number; wrap: HTMLDivElement; textDiv: HTMLDivElement }[]>([]);
   const [status, setStatus] = useState<"loading" | "done" | "no-match" | "error">("loading");
 
   useEffect(() => {
@@ -95,22 +136,28 @@ function PdfPages({ doc }: { doc: Extract<SourceDocument, { kind: "pdf" }> }) {
       const first = Math.max(1, doc.pageStart - 1);
       const last = Math.min(pdf.numPages, doc.pageEnd + 1);
       const width = container.clientWidth || 400;
-      const layers: { page: number; layer: Awaited<ReturnType<typeof renderPage>>["textLayer"] }[] = [];
+      const layers: {
+        page: number;
+        layer: Awaited<ReturnType<typeof renderPage>>["textLayer"];
+        wrap: HTMLDivElement;
+        textDiv: HTMLDivElement;
+      }[] = [];
 
       for (let n = first; n <= last; n++) {
-        const { wrap, textLayer } = await renderPage(pdf, n, width, controller.signal);
+        const { wrap, textDiv, textLayer } = await renderPage(pdf, n, width, controller.signal);
         if (cancelled) return;
         const caption = document.createElement("p");
         caption.className = "tutor-pdf-caption";
         caption.textContent = `Page ${n} of ${pdf.numPages}`;
         container.append(wrap, caption);
-        layers.push({ page: n, layer: textLayer });
+        layers.push({ page: n, layer: textLayer, wrap, textDiv });
       }
 
       // Search only the chunk's own pages, as ingestion cut it from them.
       const inRange = layers.filter((l) => l.page >= doc.pageStart && l.page <= doc.pageEnd);
       const pages: PageItems[] = inRange.map((l) => ({ page: l.page, items: l.layer.textContentItemsStr }));
       const found = locateChunk(doc.text, pages);
+      setMarkable(inRange);
       if (!found) {
         setStatus("no-match");
         container.querySelector(`[data-page="${doc.pageStart}"]`)?.scrollIntoView({ block: "start" });
@@ -135,6 +182,7 @@ function PdfPages({ doc }: { doc: Extract<SourceDocument, { kind: "pdf" }> }) {
     return () => {
       cancelled = true;
       controller.abort();
+      setMarkable([]);
     };
   }, [doc]);
 
@@ -156,12 +204,20 @@ function PdfPages({ doc }: { doc: Extract<SourceDocument, { kind: "pdf" }> }) {
         </p>
       )}
       <div ref={containerRef} className="tutor-pdf flex flex-col items-center gap-1" />
+      {markable.map(({ page, wrap, textDiv }) =>
+        createPortal(<MarksOverlay pageEl={wrap} textEl={textDiv} page={page} marks={placed} />, wrap, page),
+      )}
     </div>
   );
 }
 
-function NotesText({ doc }: { doc: Extract<SourceDocument, { kind: "notes" }> }) {
+function NotesText({ doc, marks }: { doc: Extract<SourceDocument, { kind: "notes" }>; marks?: Mark[] }) {
   const markRef = useRef<HTMLElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  // The words are read from, and the marks drawn over, this element.
+  const [textEl, setTextEl] = useState<HTMLDivElement | null>(null);
+  const placed = usePlacedMarks(marks, null, null);
+  useScrollToFirstMark(wrapRef, placed);
   const range = locateInText(doc.text, doc.body);
   useEffect(() => {
     markRef.current?.scrollIntoView({ block: "center" });
@@ -173,18 +229,21 @@ function NotesText({ doc }: { doc: Extract<SourceDocument, { kind: "notes" }> })
       {!range && (
         <p className="mb-2 text-xs text-gray-500">Couldn&apos;t pinpoint the passage in these notes.</p>
       )}
-      <div className="whitespace-pre-wrap text-[13px] leading-relaxed text-gray-700">
-        {range ? (
-          <>
-            {doc.body.slice(0, range.start)}
-            <mark ref={markRef} className="tutor-hl">
-              {doc.body.slice(range.start, range.end)}
-            </mark>
-            {doc.body.slice(range.end)}
-          </>
-        ) : (
-          doc.body
-        )}
+      <div ref={wrapRef} className="relative">
+        <div ref={setTextEl} className="whitespace-pre-wrap text-[13px] leading-relaxed text-gray-700">
+          {range ? (
+            <>
+              {doc.body.slice(0, range.start)}
+              <mark ref={markRef} className="tutor-hl">
+                {doc.body.slice(range.start, range.end)}
+              </mark>
+              {doc.body.slice(range.end)}
+            </>
+          ) : (
+            doc.body
+          )}
+        </div>
+        {textEl && <MarksOverlay pageEl={textEl} textEl={textEl} page={null} marks={placed} />}
       </div>
     </div>
   );

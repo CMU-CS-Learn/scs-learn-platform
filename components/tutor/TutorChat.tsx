@@ -395,9 +395,12 @@ export default function TutorChat({
                     {t.status === "streaming" && <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-gray-400 align-middle" />}
                   </div>
                 ) : (
+                  // A finished answer can be empty: one made only of mark tags.
+                  t.status === "streaming" && (
                   <p className="flex items-center gap-2 text-sm text-gray-500">
                     <span className="h-2 w-2 animate-pulse rounded-full bg-primary" /> Searching the lectures…
                   </p>
+                  )
                 )}
 
                 {(onSlides.size > 0 || elsewhere.size > 0) && (

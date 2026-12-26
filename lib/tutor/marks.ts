@@ -37,25 +37,39 @@ export function parseMarkTag(tag: string): Mark | null {
 // other ⟦…⟧ is ordinary text. 7 and 6 count its fixed characters.
 const TAG = String.raw`⟦mark(?:\s[^⟦⟧]{0,${MARKUP.maxTagChars - 7}})?⟧`;
 const IS_TAG = new RegExp(`^${TAG}$`);
-const UNCLOSED = new RegExp(String.raw`⟦mark(?:\s[^⟦⟧]{0,${MARKUP.maxTagChars - 6}})?$`);
-// At the end of a stream a tag stops at its line, so that a note the server
-// sends after a cut-off answer survives.
-const CUT_OFF = new RegExp(String.raw`⟦mark(?:\s[^⟦⟧\n]{0,${MARKUP.maxTagChars - 6}})?(?=\n|$)`);
+// A tag cut off at the end of a finished text: "⟦", part of "⟦mark", or an unclosed tag.
+const UNCLOSED = new RegExp(String.raw`⟦(?:mark(?:\s[^⟦⟧]{0,${MARKUP.maxTagChars - 6}})?|m(?:ar?)?)?$`);
+// The same for held stream text, which starts with "⟦". It stops at its line,
+// so that a note the server sends after a cut-off answer (" …", then new
+// lines) survives.
+const CUT_OFF = /^⟦(?:mark[^⟦⟧\n]*|(?:m(?:ar?)?)?(?=(?: …)?(?:\n|$)))/;
 const ANY_TAG = new RegExp(TAG);
 
 /**
  * Splits streamed answer text into visible text and marks. A `⟦` is held back
- * until its `⟧` arrives, or until it is too long to be a tag.
+ * until its `⟧` arrives, or until it is too long to be a tag; then it is
+ * released, unless it starts "⟦mark": that line is dropped.
  */
 export function createMarkStream(maxMarks: number = MARKUP.maxMarks) {
   let held = ""; // empty, or starts with "⟦"
   let count = 0;
+  let skipping = false; // inside an over-long tag, which is not shown
 
   function push(chunk: string): { text: string; marks: Mark[] } {
     let text = "";
     const marks: Mark[] = [];
     held += chunk;
     while (held) {
+      if (skipping) {
+        const stop = held.search(/[\n⟦⟧]/);
+        if (stop < 0) {
+          held = "";
+          break;
+        }
+        held = held.slice(held[stop] === "⟧" ? stop + 1 : stop);
+        skipping = false;
+        continue;
+      }
       const open = held.indexOf("⟦");
       if (open !== 0) {
         const cut = open < 0 ? held.length : open;
@@ -64,10 +78,17 @@ export function createMarkStream(maxMarks: number = MARKUP.maxMarks) {
         continue;
       }
       const next = held.slice(1).search(/[⟦⟧]/) + 1; // 0 when neither is there
-      if (next === 0) {
-        if (held.length <= MARKUP.maxTagChars) break;
-        text += held;
-        held = "";
+      const length = next || held.length; // of the tag before any closing bracket
+      if (length > MARKUP.maxTagChars) {
+        if (held.startsWith("⟦mark")) {
+          held = held.slice(1); // past the bracket, which the skip would stop at
+          skipping = true;
+        } else {
+          text += held.slice(0, length);
+          held = held.slice(length);
+        }
+      } else if (next === 0) {
+        break;
       } else if (held[next] === "⟦") {
         // The earlier bracket was a stray; a tag may start at this one.
         text += held.slice(0, next);
@@ -93,6 +114,7 @@ export function createMarkStream(maxMarks: number = MARKUP.maxMarks) {
   function end(): { text: string; marks: Mark[] } {
     const text = held.replace(CUT_OFF, "");
     held = "";
+    skipping = false;
     return { text, marks: [] };
   }
 

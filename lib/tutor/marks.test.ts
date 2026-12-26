@@ -204,3 +204,43 @@ test("end() drops a cut-off tag but keeps a note sent on the lines after it", ()
   assert.equal(stream.push(" …\n\n(Answer cut short.)").text, "");
   assert.equal(stream.end().text, "\n\n(Answer cut short.)");
 });
+
+const NOTE = " …\n\n(Answer cut short.)";
+const drain = (stream: ReturnType<typeof createMarkStream>, chunks: string[]) =>
+  chunks.map((c) => stream.push(c).text).join("") + stream.end().text;
+
+test("end() drops a cut-off tag start, with or without the server's note", () => {
+  for (const start of ["⟦", "⟦m", "⟦ma", "⟦mar", "⟦mark", "⟦mark 1 cir", "⟦marker"]) {
+    assert.equal(drain(createMarkStream(), [`x ${start}`]), "x ", start);
+    const noted = drain(createMarkStream(), [`x ${start}`, NOTE]);
+    assert.ok(!noted.includes("⟦"), start);
+    assert.ok(noted.endsWith("\n\n(Answer cut short.)"), start);
+  }
+  assert.equal(drain(createMarkStream(), ["x ⟦ not a tag"]), "x ⟦ not a tag");
+  assert.equal(drain(createMarkStream(), ["x ⟦max⟧ y"]), "x ⟦max⟧ y");
+});
+
+test("an over-long partial tag is dropped to the end of its line, however it is chunked", () => {
+  const long = `a ⟦mark 1 circle "${"w".repeat(MARKUP.maxTagChars)} tail"`;
+  for (const [rest, out] of [
+    ["", "a "],
+    ["\nnext", "a \nnext"],
+    ["⟧ next", "a  next"],
+    ['⟦mark 1 circle "b"⟧ c', "a  c"],
+  ]) {
+    assert.equal(drain(createMarkStream(), [long + rest]), out);
+    assert.equal(drain(createMarkStream(), [...(long + rest)]), out);
+  }
+  const s = createMarkStream();
+  s.push(long);
+  s.end();
+  assert.equal(s.push("fresh").text, "fresh");
+});
+
+test("stripMarks drops a cut-off tag start at the end of the text", () => {
+  for (const start of ["⟦", "⟦m", "⟦ma", "⟦mar", "⟦mark", "⟦mark 1 cir"]) {
+    assert.equal(stripMarks(`x ${start}`), "x ", start);
+  }
+  assert.equal(stripMarks("x ⟦ not a tag"), "x ⟦ not a tag");
+  assert.equal(stripMarks("x ⟦max"), "x ⟦max");
+});

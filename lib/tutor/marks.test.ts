@@ -109,10 +109,17 @@ test("findPhrase matches across splits, case and punctuation", () => {
   assert.equal(findPhrase([], "softmax"), null);
 });
 
-test("findPhrase does not match inside a word", () => {
-  const boxes = ["this", "consumes", "sum"].map((t, i) => box(t, i * 0.1));
+test("findPhrase matches text inside a box and returns the whole box", () => {
+  const boxes = (text: string) => text.split(" ").map((t, i) => box(t, i * 0.1));
+  assert.deepEqual(findPhrase(boxes("uses self-attention here"), "attention"), [1]);
+  assert.deepEqual(findPhrase(boxes("softmax(QK^T)/√d"), "softmax(QK^T)"), [0]);
+  assert.deepEqual(findPhrase(boxes("the model's output"), "the model"), [0, 1]);
+});
+
+test("findPhrase prefers a match on box edges over an earlier one inside a box", () => {
+  const boxes = ["this", "consumes", "sum", "is"].map((t, i) => box(t, i * 0.1));
   assert.deepEqual(findPhrase(boxes, "sum"), [2]);
-  assert.equal(findPhrase(boxes, "is"), null);
+  assert.deepEqual(findPhrase(boxes, "is"), [3]);
 });
 
 test("findPhrase returns reading-order indices into the given boxes", () => {

@@ -108,32 +108,32 @@ const norm = (w: string) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
 /**
  * Indices of the boxes holding `phrase`, in reading order. Words are compared
- * joined together, so a word pdf.js split in two still matches, but a match
- * must start and end at box edges. Failing that, the longest run of the
- * phrase's words is used if it is at least 60% of them (and two or more).
+ * joined together, so a word pdf.js split in two still matches. A match on
+ * box edges wins; otherwise one inside a box ("attention" in "self-attention")
+ * takes the whole box. If the phrase is not there, the longest run of its
+ * words is used when that is at least 60% of them (and two or more).
  */
 export function findPhrase(boxes: WordBox[], phrase: string): number[] | null {
   const order = boxes
     .map((_, i) => i)
     .sort((a, b) => boxes[a].line - boxes[b].line || boxes[a].x - boxes[b].x);
   let hay = "";
-  const starts = new Map<number, number>(); // offset in hay -> position in order
-  const ends = new Map<number, number>();
+  const owner: number[] = []; // for each character of hay, its position in order
   order.forEach((i, pos) => {
     const w = norm(boxes[i].text);
-    if (!w) return;
-    starts.set(hay.length, pos);
     hay += w;
-    ends.set(hay.length, pos);
+    for (let k = 0; k < w.length; k++) owner.push(pos);
   });
 
   const find = (needle: string): number[] | null => {
+    let inside: number[] | null = null;
     for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + 1)) {
-      const first = starts.get(at);
-      const last = ends.get(at + needle.length);
-      if (first !== undefined && last !== undefined) return order.slice(first, last + 1);
+      const end = at + needle.length;
+      const touched = order.slice(owner[at], owner[end - 1] + 1);
+      if (owner[at - 1] !== owner[at] && owner[end] !== owner[end - 1]) return touched;
+      inside ??= touched;
     }
-    return null;
+    return inside;
   };
 
   const words = phrase.split(/\s+/).map(norm).filter(Boolean);

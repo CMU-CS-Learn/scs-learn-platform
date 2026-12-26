@@ -2,17 +2,21 @@ import Anthropic from "@anthropic-ai/sdk";
 import { getSessionUser } from "@/lib/auth/session";
 import { logAnthropicUsage } from "@/lib/anthropic/usage";
 import { circleSearchPlan } from "@/lib/tutor/circle";
-import { CIRCLE, TUTOR } from "@/lib/tutor/config";
+import { CIRCLE, MARKUP, TUTOR } from "@/lib/tutor/config";
 import { EmbeddingError } from "@/lib/tutor/embeddings";
 import {
   buildCircleContent,
+  buildMarkupAddendum,
   buildQuestionMessage,
   buildSystemPrompt,
+  buildViewContent,
   CIRCLE_SYSTEM_ADDENDUM,
   dropCirclePage,
   parseCircle,
+  parseView,
   sanitizeHistory,
   toSources,
+  type ViewPayload,
 } from "@/lib/tutor/prompt";
 import {
   checkLimits,
@@ -27,9 +31,10 @@ import {
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-// POST /api/tutor  { courseId, question, history?, circle? }
+// POST /api/tutor  { courseId, question, history?, circle?, view? }
 //
 // Streams newline-delimited JSON events:
+//   {"type":"view","accepted":true}      whether the open page is excerpt 0
 //   {"type":"sources","sources":[...]}   retrieved excerpts (citation chips)
 //   {"type":"delta","text":"..."}        answer text as it is generated
 //   {"type":"done","outcome":"answered" | "not_covered" | "refused" | "preview"}
@@ -43,6 +48,10 @@ export const maxDuration = 60;
 // A circle (part of a slide or notes page the student drew round) makes the
 // question optional, searches with the circled words (or a description of the
 // picture), leaves the circled page out of the excerpts and skips the gate.
+//
+// A view (the slides or notes page the student has open) is optional context:
+// its text and picture become excerpt 0, which Claude may mark, and its page is
+// left out of the other excerpts. A view that cannot be used is ignored.
 
 // Preview mode: with no Anthropic key the tutor still searches the lectures and
 // returns the best-matching moments as citations, without a written answer.
@@ -56,6 +65,7 @@ function claude() {
 }
 
 type Event =
+  | { type: "view"; accepted: boolean }
   | { type: "sources"; sources: ReturnType<typeof toSources> }
   | { type: "delta"; text: string }
   | { type: "done"; outcome: "answered" | "not_covered" | "refused" | "preview" }
@@ -74,6 +84,7 @@ export async function POST(request: Request) {
     question?: unknown;
     history?: unknown;
     circle?: unknown;
+    view?: unknown;
   } | null;
   const courseId = typeof body?.courseId === "string" ? body.courseId : "";
   const circle = parseCircle(body?.circle);
@@ -84,16 +95,24 @@ export async function POST(request: Request) {
   if (question.length > TUTOR.maxQuestionChars) {
     return json(400, `Please keep questions under ${TUTOR.maxQuestionChars} characters.`);
   }
+  // A circle replaces the view; preview mode has no one to show the page to.
+  const view = MARKUP.enabled && !circle && llmConfigured() ? parseView(body?.view) : null;
   const history = sanitizeHistory(body?.history, TUTOR.historyExchanges, TUTOR.maxHistoryCharsPerMessage);
 
   let course;
   let target: Awaited<ReturnType<typeof resolveCircleSource>> = null;
+  // Set when the view is accepted: the block is slides or notes of this course.
+  let openPage: (ViewPayload & { sourceKey: string | null }) | null = null;
   try {
     course = await getTutorCourse(courseId);
     if (!course) return json(404, "That course isn't available in the tutor.");
     if (circle) {
       target = await resolveCircleSource(course, circle.lessonBlockId);
       if (!target) return json(400, "That content isn't part of this course's tutor.");
+    }
+    if (view) {
+      const source = await resolveCircleSource(course, view.lessonBlockId);
+      if (source) openPage = { ...view, sourceKey: source.sourceKey };
     }
     const limit = await checkLimits(user.id);
     if (!limit.ok) return json(429, limit.message);
@@ -114,6 +133,7 @@ export async function POST(request: Request) {
       let describeOutputTokens = 0;
 
       try {
+        send({ type: "view", accepted: openPage !== null });
         // Follow-ups like "explain that more simply" say nothing about the
         // topic on their own, so search with the previous question as well.
         const previous = [...history].reverse().find((h) => h.role === "user")?.content;
@@ -134,20 +154,24 @@ export async function POST(request: Request) {
             }
           }
         }
-        const retrieval = await retrieve(course.id, searchText, circle ? CIRCLE.matchCount : TUTOR.matchCount);
+        // Fetch extra when a page will be left out, so enough excerpts remain.
+        const retrieval = await retrieve(course.id, searchText, circle || openPage ? CIRCLE.matchCount : TUTOR.matchCount);
         embeddingTokens = retrieval.embeddingTokens;
         topSimilarity = retrieval.chunks[0]?.similarity ?? null;
         const chunks = circle
           ? dropCirclePage(retrieval.chunks, { sourceKey: target!.sourceKey, page: circle.page }, CIRCLE.keepCount)
-          : retrieval.chunks;
+          : openPage
+            ? dropCirclePage(retrieval.chunks, { sourceKey: openPage.sourceKey, page: openPage.page }, TUTOR.matchCount)
+            : retrieval.chunks;
         const relevant = chunks.filter((c) => c.similarity >= TUTOR.minSimilarity);
 
         // Relevance gate: nothing close enough in this course -> no Claude call.
         // Mid-conversation, a question can be about the chat itself ("did you
         // say X?") and match no material; Claude then answers from the history
         // with no excerpts, and its instructions still decline unrelated topics.
-        // A circle is course material itself, so it is never "not covered".
-        if (!circle && relevant.length === 0 && history.length === 0) {
+        // A circle is course material itself, so it is never "not covered"; nor
+        // is a question with an open page, which Claude's rules still keep on topic.
+        if (!circle && !openPage && relevant.length === 0 && history.length === 0) {
           send({
             type: "delta",
             text: `I couldn't find this in the ${course.title && course.title !== course.courseNumber ? `${course.courseNumber} ${course.title}` : course.courseNumber} course material, so I can't answer it. Try rephrasing, or ask about a topic from one of the lessons.`,
@@ -164,8 +188,10 @@ export async function POST(request: Request) {
           return;
         }
 
-        const sources = toSources(relevant);
-        if (sources.length) send({ type: "sources", sources });
+        const openSourceKey = circle ? target!.sourceKey : (openPage?.sourceKey ?? null);
+        const sources = toSources(relevant, openSourceKey);
+        // Sent even when empty with an open page, so the client knows excerpt 0 is live.
+        if (sources.length || openPage) send({ type: "sources", sources });
 
         if (!llmConfigured()) {
           const lines = sources.map(
@@ -191,13 +217,24 @@ export async function POST(request: Request) {
           return;
         }
 
+        const withImage = MARKUP.images && Boolean(openPage?.image) && openPage?.page !== null;
+        const system = [
+          buildSystemPrompt(course),
+          circle ? CIRCLE_SYSTEM_ADDENDUM : null,
+          MARKUP.enabled ? buildMarkupAddendum({ withImage }) : null,
+        ]
+          .filter(Boolean)
+          .join("\n\n");
+
         const messages: Anthropic.MessageParam[] = [
           ...history.map((h) => ({ role: h.role, content: h.content })),
           {
             role: "user",
             content: circle
               ? buildCircleContent(question, circle, relevant, Boolean(circle.image))
-              : buildQuestionMessage(question, relevant),
+              : openPage
+                ? buildViewContent(question, relevant, openPage, withImage)
+                : buildQuestionMessage(question, relevant),
           },
         ];
 
@@ -208,7 +245,7 @@ export async function POST(request: Request) {
           // low effort keeps cost and latency predictable.
           thinking: { type: "disabled" },
           output_config: { effort: TUTOR.effort },
-          system: circle ? `${buildSystemPrompt(course)}\n\n${CIRCLE_SYSTEM_ADDENDUM}` : buildSystemPrompt(course),
+          system,
           messages,
         });
 

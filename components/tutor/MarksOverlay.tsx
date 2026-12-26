@@ -168,19 +168,25 @@ type Props = {
   page: number | null;
   /** This block's marks. */
   marks: PlacedMark[];
+  /** Told which of them this PDF page shows. Pass a stable function. */
+  onDrawn?: (page: number, ids: string[]) => void;
 };
 
-export default function MarksOverlay({ pageEl, textEl, page, marks }: Props) {
+export default function MarksOverlay({ pageEl, textEl, page, marks, onDrawn }: Props) {
   const [shapes, setShapes] = useState<Shape[]>([]);
 
   // The observer also fires once on observe, which does the first measuring;
   // a redraw at a new zoom brings new elements and so measures again.
   useEffect(() => {
     if (!marks.length) return;
-    const observer = new ResizeObserver(() => setShapes(shapesFor(pageEl, textEl, page, marks)));
+    const observer = new ResizeObserver(() => {
+      const next = shapesFor(pageEl, textEl, page, marks);
+      setShapes(next);
+      if (page !== null) onDrawn?.(page, next.map((s) => s.key));
+    });
     observer.observe(pageEl);
     return () => observer.disconnect();
-  }, [pageEl, textEl, page, marks]);
+  }, [pageEl, textEl, page, marks, onDrawn]);
 
   if (!marks.length || !shapes.length) return null;
 

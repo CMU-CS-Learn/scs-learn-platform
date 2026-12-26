@@ -71,11 +71,16 @@ function Viewer({ url, title, blockId, renderOverlay }: Props) {
   const { drawing, circle, setCircle, stopDrawing } = session;
   const { enabled: markupOn, register, marks, clear, registerScroll } = useMarkup();
   const blockMarks = useMemo(() => marks.filter((m) => m.blockId === blockId), [marks, blockId]);
+  // The first page each mark was found on, among the pages drawn so far.
+  const markPages = useRef(new Map<string, number>());
+  const recordMarks = useCallback((page: number, ids: string[]) => {
+    for (const id of ids) markPages.current.set(id, Math.min(page, markPages.current.get(id) ?? page));
+  }, []);
   const tutorOverlay = useCallback(
     (p: PdfOverlayPage) => (
       <>
         {/* First, so the loop and its ask card are drawn above the marks. */}
-        <MarksOverlay pageEl={p.wrap} textEl={p.textDiv} page={p.n} marks={blockMarks} />
+        <MarksOverlay pageEl={p.wrap} textEl={p.textDiv} page={p.n} marks={blockMarks} onDrawn={recordMarks} />
         {circleOn && (
           <CircleOverlay
             mode="pdf"
@@ -92,7 +97,7 @@ function Viewer({ url, title, blockId, renderOverlay }: Props) {
         )}
       </>
     ),
-    [blockMarks, circleOn, blockId, drawing, circle, setCircle, stopDrawing],
+    [blockMarks, recordMarks, circleOn, blockId, drawing, circle, setCircle, stopDrawing],
   );
   const overlay = renderOverlay ?? (circleOn || markupOn ? tutorOverlay : undefined);
 
@@ -113,8 +118,11 @@ function Viewer({ url, title, blockId, renderOverlay }: Props) {
   useEffect(() => {
     if (failed) return;
     return registerScroll(blockId, (mark) => {
+      // A mark from a range of pages may be on a later one than the first; if
+      // none of them has been drawn yet, the first is the best guess.
+      const page = markPages.current.get(mark.id) ?? mark.pages?.[0];
       // The pages container's children are the page boxes, in order.
-      const box = mark.pages && pagesRef.current?.children[mark.pages[0] - 1];
+      const box = page ? pagesRef.current?.children[page - 1] : undefined;
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       box?.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
     });

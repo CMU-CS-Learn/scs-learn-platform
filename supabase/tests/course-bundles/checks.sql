@@ -247,6 +247,8 @@ create table public.zz_future_progress (
   id uuid primary key default gen_random_uuid(),
   question_id uuid not null references public.questions (id) on delete cascade
 );
+-- Migrations create tables as postgres, which also owns the publication RPC.
+alter table public.zz_future_progress owner to postgres;
 insert into public.zz_future_progress (question_id) values ('70000000-0000-0000-0000-000000000002');
 select pg_temp.refuses($s$select pg_temp.publish('v3', pg_temp.payload('v3'), 'v2', false)$s$,
   'bundle_replacement_has_activity_or_external_references');
@@ -267,6 +269,15 @@ begin
     or pg_temp.status('v2') <> previous
     or not exists (select 1 from public.lesson_completions where platform_user_id = 'generated-fixture-learner')
   then raise exception 'New fixture generation disturbed the previous course: %', next_generation; end if;
+end;
+$$;
+
+do $$
+begin
+  perform pg_temp.publish('v5', pg_temp.payload('v5', 'BUNDLE_SQL_SMOKE_3'), null, true, 'BUNDLE_SQL_SMOKE_3');
+  if current_setting('course_bundle.publication', true) <> '' then
+    raise exception 'A dry run left the publication writer set';
+  end if;
 end;
 $$;
 

@@ -158,7 +158,7 @@ create or replace function public.course_bundle_publish(
   p_code text, p_version text, p_digest text,
   p_content jsonb, p_media jsonb, p_replace text, p_dry_run boolean
 ) returns jsonb language plpgsql security definer
-set search_path = '' set lock_timeout = '5s' set course_bundle.publication = ''
+set search_path = '' set lock_timeout = '5s'
 as $$
 declare
   owner_id uuid;
@@ -267,8 +267,10 @@ begin
       then raise exception using message = 'bundle_replacement_has_activity_or_external_references'; end if;
     end if;
 
-    perform set_config('course_bundle.publication', p_code, true);
     begin
+      -- Set and cleared here, not in the function header: a custom setting there
+      -- needs a superuser, which hosted postgres is not. An error below undoes it.
+      perform set_config('course_bundle.publication', p_code, true);
       if active_version is null then
         select d.instructor_id into strict owner_id from private.course_bundle_destination d where d.id = p_destination;
         insert into public.courses (code, title, department, track, instructor_id)
@@ -333,6 +335,7 @@ begin
         values (p_code, p_version, p_digest, new_rows,
           encode(sha256(convert_to(private.course_bundle_graph(p_code)::text, 'UTF8')), 'hex'), p_media);
       if p_dry_run then raise sqlstate 'ZB001'; end if;
+      perform set_config('course_bundle.publication', '', true);
     exception when sqlstate 'ZB001' then
       -- Entering the exception handler rolls back the candidate DML.
       return jsonb_build_object('state', 'ready');

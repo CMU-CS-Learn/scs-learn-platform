@@ -62,14 +62,17 @@ for migration in "$SUPA"/migrations/*.sql; do
   cp "$migration" "$PROJECT/supabase/migrations/"
 done
 
-initdb -D "$TMP/data" -U postgres --auth=trust -E UTF8 >/dev/null
+initdb -D "$TMP/data" -U supabase_admin --auth=trust -E UTF8 >/dev/null
 # TCP on localhost and no Unix socket: macOS caps socket paths at 103 bytes,
 # which a long TMPDIR exceeds.
 pg_ctl -D "$TMP/data" -o "-p $PORT -k '' -c listen_addresses=127.0.0.1" -l "$TMP/pg.log" -w start >/dev/null
 
+# Migrations run as postgres, which is not a superuser here or on hosted
+# Supabase. The stub, fixtures and checks run as the superuser.
 DB_URL="postgresql://postgres@127.0.0.1:$PORT/postgres?sslmode=disable"
+ADMIN_URL="postgresql://supabase_admin@127.0.0.1:$PORT/postgres?sslmode=disable"
 run_sql() {
-  psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 "$@"
+  psql "${SQL_URL:-$ADMIN_URL}" -X -q -v ON_ERROR_STOP=1 "$@"
 }
 
 apply() {
@@ -85,7 +88,7 @@ verify_versions() {
   diff -u "$TMP/expected-versions" "$TMP/applied-versions"
 }
 
-apply "$HERE/supabase-stub.sql"
+apply "$HERE/hosted-roles.sql"
 supabase migration up --db-url "$DB_URL" --workdir "$PROJECT"
 verify_versions
 apply "$HERE/fresh.sql"
@@ -94,7 +97,12 @@ verify_versions
 echo "Canonical migration history matches; second pass has zero pending migrations."
 
 if [ ${#candidates[@]} -gt 0 ]; then
-  for candidate in "${candidates[@]}"; do apply "$candidate"; done
+  for candidate in "${candidates[@]}"; do
+    case "$candidate" in
+      "$SUPA"/tests/*) apply "$candidate" ;;
+      *) SQL_URL="$DB_URL" apply "$candidate" ;;
+    esac
+  done
 fi
 apply "$HERE/fixtures.sql"
 

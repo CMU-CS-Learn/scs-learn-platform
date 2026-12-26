@@ -45,6 +45,9 @@ rows before loading its own fixtures. The role checks exercise PostgreSQL
 grants, policies and RPCs. To exercise the full Supabase services, use a
 Docker-compatible runtime and the local stack.
 
+Migrations run as `postgres`, which is not a superuser in the harness, as on
+hosted Supabase. A migration that needs superuser rights fails here first.
+
 ```sh
 supabase start
 supabase db reset --local --no-seed

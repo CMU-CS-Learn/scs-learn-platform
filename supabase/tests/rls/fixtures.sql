@@ -93,6 +93,15 @@ insert into storage.objects (bucket_id, name) values
   ('lesson-media', '00000000-0000-0000-0000-000000000314/shared-upload.png'),
   ('lesson-media', 'drive-import/drive-file-1/figure.png');
 
-insert into public.lesson_embeddings (lesson_id, source_type, chunk_text, content_hash, embedding) values
-  ('00000000-0000-0000-0000-000000000303', 'quiz_question', 'Q published: A', 'h1',
-   array_fill(0.1::real, array[1536])::extensions.vector);
+insert into public.tutor_courses (id, code, term, course_number, title, platform_course_id) values
+  ('00000000-0000-0000-0000-000000000a01', 'F26_00-101', 'F26', '00-101', 'Tutor course',
+   '00000000-0000-0000-0000-000000000101');
+insert into public.lesson_embeddings
+  (tutor_course_id, lesson_id, source_type, source_key, chunk_index, chunk_text, content_hash, source_hash, embedding_model, embedding)
+values
+  ('00000000-0000-0000-0000-000000000a01', '00000000-0000-0000-0000-000000000303', 'quiz_question', 'quiz:1', 0,
+   'Q published: A', 'h1', 's1', 'test', array_fill(0.1::real, array[1536])::extensions.halfvec),
+  ('00000000-0000-0000-0000-000000000a01', null, 'caption', 'caption:F26_00-101_L01', 0,
+   'Lecture text', 'h2', 's2', 'test', array_fill(0.1::real, array[1536])::extensions.halfvec);
+insert into public.tutor_sources (source_key, status) values ('caption:F26_00-101_L01', 'imported');
+insert into public.tutor_usage (user_id, outcome) values ('22222222-0000-0000-0000-000000000002', 'answered');

@@ -32,7 +32,7 @@ export const TUTOR = {
   /** USD per 1M tokens for the answering model, used for the budget switch. */
   inputPricePerMillion: num("TUTOR_INPUT_PRICE_PER_M", 0.1),
   outputPricePerMillion: num("TUTOR_OUTPUT_PRICE_PER_M", 0.5),
-  maxOutputTokens: num("TUTOR_MAX_OUTPUT_TOKENS", 600),
+  maxOutputTokens: num("TUTOR_MAX_OUTPUT_TOKENS", 700),
 
   /** Chunks of course material given to Claude per question. */
   matchCount: 5,
@@ -97,4 +97,20 @@ export const CIRCLE = {
   /** Smallest loop accepted, as a fraction of page width and height. */
   minLoopSize: 0.02,
   minLoopPoints: 8,
+} as const;
+
+/** Tutor marks up the page (docs/superpowers/specs/2026-12-24-tutor-markup-design.md). */
+export const MARKUP = {
+  /** TUTOR_MARKUP=off turns off tags and the open-page `view`. */
+  enabled: process.env.TUTOR_MARKUP !== "off",
+  /** TUTOR_MARKUP_IMAGES=off stops sending the page image. */
+  images: process.env.TUTOR_MARKUP_IMAGES !== "off",
+  maxMarks: 3,
+  maxPageTextChars: 4000,
+  /** Long side of the page image, in pixels. */
+  imageMaxSide: 1000,
+  /** Base64 length cap for the image (about 300 KB). */
+  maxImageChars: 400_000,
+  /** A longer ⟦…⟧ span is ordinary text, not a tag. */
+  maxTagChars: 200,
 } as const;

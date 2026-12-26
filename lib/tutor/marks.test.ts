@@ -1,0 +1,149 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { WordBox } from "./circle.ts";
+import { MARKUP, TUTOR } from "./config.ts";
+import { createMarkStream, findPhrase, lineRects, parseMarkTag, stripMarks } from "./marks.ts";
+
+test("config defaults", () => {
+  assert.equal(MARKUP.maxMarks, 3);
+  assert.equal(MARKUP.maxTagChars, 200);
+  assert.equal(TUTOR.maxOutputTokens, 700);
+});
+
+test("parseMarkTag reads word and area marks", () => {
+  assert.deepEqual(parseMarkTag('⟦mark 2 circle "softmax(QK^T)"⟧'), { n: 2, style: "circle", words: "softmax(QK^T)" });
+  assert.deepEqual(parseMarkTag("⟦mark 0 arrow box=0.1,0.2,0.3,0.4⟧"), {
+    n: 0,
+    style: "arrow",
+    box: { x0: 0.1, y0: 0.2, x1: 0.3, y1: 0.4 },
+  });
+});
+
+test("parseMarkTag rejects malformed tags", () => {
+  const bad = [
+    '⟦mark 1 wiggle "a"⟧',
+    "⟦mark 2 arrow box=0.1,0.2,0.3,0.4⟧",
+    "⟦mark 0 arrow box=0.1,0.2,1.3,0.4⟧",
+    "⟦mark 0 arrow box=0.3,0.2,0.3,0.4⟧",
+    "⟦mark 0 arrow box=0.1,0.4,0.3,0.2⟧",
+    "⟦mark 0 arrow box=.,0.2,0.3,0.4⟧",
+    '⟦mark 1 circle "a b c d e f g h i j k l m"⟧',
+    '⟦mark 1 circle ""⟧',
+    '⟦mark 1 circle "   "⟧',
+    "⟦mark 1 circle softmax⟧",
+  ];
+  for (const tag of bad) assert.equal(parseMarkTag(tag), null, tag);
+  assert.ok(parseMarkTag('⟦mark 1 circle "a b c d e f g h i j k l"⟧'));
+});
+
+test("stream holds a tag split across chunks", () => {
+  const s = createMarkStream();
+  assert.deepEqual(s.push("A ⟦mark 1 under"), { text: "A ", marks: [] });
+  assert.deepEqual(s.push('line "x y"⟧ B'), { text: " B", marks: [{ n: 1, style: "underline", words: "x y" }] });
+  assert.deepEqual(s.end(), { text: "", marks: [] });
+});
+
+test("stream gives the same result one character at a time", () => {
+  const s = createMarkStream();
+  let text = "";
+  let count = 0;
+  for (const c of 'A ⟦mark 1 circle "x"⟧ B ⟦y⟧ C') {
+    const r = s.push(c);
+    text += r.text;
+    count += r.marks.length;
+  }
+  text += s.end().text;
+  assert.equal(text, "A  B ⟦y⟧ C");
+  assert.equal(count, 1);
+});
+
+test("stream keeps at most maxMarks but removes every tag", () => {
+  const s = createMarkStream();
+  const r = s.push('a⟦mark 1 circle "a"⟧b⟦mark 1 circle "b"⟧c⟦mark 1 circle "c"⟧d⟦mark 1 circle "d"⟧e');
+  assert.equal(r.text, "abcde");
+  assert.deepEqual(r.marks.map((m) => m.words), ["a", "b", "c"]);
+});
+
+test("stream drops malformed tags and does not count them", () => {
+  const r = createMarkStream(1).push('a⟦mark 1 wiggle "a"⟧b⟦mark 1 circle "b"⟧');
+  assert.equal(r.text, "ab");
+  assert.deepEqual(r.marks.map((m) => m.words), ["b"]);
+});
+
+test("a stray bracket does not swallow the tag after it", () => {
+  const r = createMarkStream().push('a ⟦ b ⟦mark 1 circle "c"⟧ d');
+  assert.equal(r.text, "a ⟦ b  d");
+  assert.equal(r.marks.length, 1);
+});
+
+test("end drops an unclosed tag and returns other held text", () => {
+  const cut = createMarkStream();
+  assert.equal(cut.push("x ⟦mark 1 circ").text + cut.end().text, "x ");
+  const stray = createMarkStream();
+  assert.equal(stray.push("x ⟦ not a tag").text + stray.end().text, "x ⟦ not a tag");
+});
+
+test("held text longer than maxTagChars is released", () => {
+  const s = createMarkStream();
+  const long = "⟦" + "a".repeat(MARKUP.maxTagChars);
+  assert.equal(s.push(long).text, long);
+  assert.deepEqual(s.end(), { text: "", marks: [] });
+});
+
+test("stripMarks removes tags and the doubled space only there", () => {
+  assert.equal(stripMarks('Hi ⟦mark 1 circle "a"⟧ there'), "Hi there");
+  assert.equal(stripMarks('Hi ⟦mark 1 circle "a"⟧ ⟦mark 1 circle "b"⟧ there'), "Hi there");
+  assert.equal(stripMarks('a⟦mark 1 circle "a"⟧b'), "ab");
+  assert.equal(stripMarks('x  y\n\n  - z⟦mark 1 circle "a"⟧\nw ⟦t⟧'), "x  y\n\n  - z\nw ⟦t⟧");
+  assert.equal(stripMarks("x ⟦mark 1 circ"), "x ");
+});
+
+const box = (text: string, x: number, line = 0): WordBox => ({ text, x, y: line * 0.1, w: 0.08, h: 0.05, line });
+const words = ["The", "Soft-", "max", "function,", "f(x)"].map((t, i) => box(t, i * 0.1));
+
+test("findPhrase matches across splits, case and punctuation", () => {
+  assert.deepEqual(findPhrase(words, "softmax function"), [1, 2, 3]);
+  assert.deepEqual(findPhrase(words, "SOFTMAX FUNCTION."), [1, 2, 3]);
+  assert.equal(findPhrase(words, "cosine"), null);
+  assert.equal(findPhrase(words, "..."), null);
+  assert.equal(findPhrase([], "softmax"), null);
+});
+
+test("findPhrase does not match inside a word", () => {
+  const boxes = ["this", "consumes", "sum"].map((t, i) => box(t, i * 0.1));
+  assert.deepEqual(findPhrase(boxes, "sum"), [2]);
+  assert.equal(findPhrase(boxes, "is"), null);
+});
+
+test("findPhrase returns reading-order indices into the given boxes", () => {
+  const shuffled = [box("beta", 0.5), box("gamma", 0.1, 1), box("alpha", 0.1)];
+  assert.deepEqual(findPhrase(shuffled, "alpha beta gamma"), [2, 0, 1]);
+});
+
+test("findPhrase falls back to a long enough run", () => {
+  const boxes = "we take the dot product of two vectors".split(" ").map((t, i) => box(t, i * 0.1));
+  assert.deepEqual(findPhrase(boxes, "take the dot product of three"), [1, 2, 3, 4, 5]);
+  assert.equal(findPhrase(boxes, "take the dot sum of three"), null);
+  assert.equal(findPhrase(boxes, "dot sum"), null);
+});
+
+test("lineRects unions each line", () => {
+  const boxes = [box("a", 0.1), box("b", 0.3), box("c", 0.2, 1)];
+  const rects = lineRects(boxes, [0, 1, 2]);
+  assert.equal(rects.length, 2);
+  const close = (r: Record<string, number>, e: Record<string, number>) => {
+    for (const k of ["x", "y", "w", "h"]) assert.ok(Math.abs(r[k] - e[k]) < 1e-9, k);
+  };
+  close(rects[0], { x: 0.1, y: 0, w: 0.28, h: 0.05 });
+  close(rects[1], { x: 0.2, y: 0.1, w: 0.08, h: 0.05 });
+  assert.deepEqual(lineRects(boxes, []), []);
+});
+
+test("maxTagChars is the longest tag, in the stream and in stripMarks", () => {
+  const tag = (len: number) => `⟦mark ${"a".repeat(len - 7)}⟧`;
+  for (const [len, kept] of [[MARKUP.maxTagChars, ""], [MARKUP.maxTagChars + 1, tag(MARKUP.maxTagChars + 1)]] as const) {
+    assert.equal(tag(len).length, len);
+    assert.equal(createMarkStream().push(tag(len)).text, kept);
+    assert.equal(stripMarks(tag(len)), kept);
+  }
+});

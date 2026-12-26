@@ -29,7 +29,7 @@ type Markup = {
   enabled: boolean;
   /** Returns the function that removes the registration. */
   register: (v: ViewSource) => () => void;
-  /** The on-screen source nearest the middle of the window, read now. */
+  /** The source showing the most height in the window, read now. */
   currentView: () => ViewPayload | null;
   marks: PlacedMark[];
   setMarks: (m: PlacedMark[]) => void;
@@ -76,14 +76,18 @@ export function MarkupProvider({ enabled, children }: { enabled: boolean; childr
     if (!enabled) return null;
     const middle = window.innerHeight / 2;
     let best: ViewSource | null = null;
+    let bestVisible = 0;
     let bestDistance = Infinity;
     for (const source of sources.current.values()) {
       const r = source.el.getBoundingClientRect();
       // Hidden elements measure zero.
-      if (!r.width || !r.height || r.bottom <= 0 || r.top >= window.innerHeight) continue;
+      const visible = Math.min(r.bottom, window.innerHeight) - Math.max(r.top, 0);
+      if (!r.width || visible <= 0) continue;
+      // Ties (two sources filling the same height) go to the more central one.
       const distance = Math.abs(r.top + r.height / 2 - middle);
-      if (distance < bestDistance) {
+      if (visible > bestVisible || (visible === bestVisible && distance < bestDistance)) {
         best = source;
+        bestVisible = visible;
         bestDistance = distance;
       }
     }

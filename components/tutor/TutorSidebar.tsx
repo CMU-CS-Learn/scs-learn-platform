@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Sparkles, X } from "lucide-react";
 import { useCircle, type CircleAsk } from "./CircleContext";
 import TutorChat from "./TutorChat";
@@ -17,6 +17,12 @@ export default function TutorSidebar({ course }: { course: Course }) {
     setSeen(pending);
     if (pending) setOpen(true);
   }
+  // On wide screens the open panel pushes the page left instead of covering it,
+  // so the tutor's marks on the slide stay visible beside the answer.
+  useEffect(() => {
+    document.documentElement.classList.toggle("tutor-open", open);
+    return () => document.documentElement.classList.remove("tutor-open");
+  }, [open]);
   return (
     <>
       {!open && (

@@ -29,8 +29,8 @@ export function parseMarkTag(tag: string): Mark | null {
   const style = (m[2] ?? (words3 !== undefined ? "highlight" : "circle")) as MarkStyle;
   if (words3 !== undefined) {
     const words = words3.trim();
-    // Only tokens with a letter or digit count: pdf text splits math into "O(", "n", "2", ")".
-    const count = words.split(/\s+/).filter((t) => /[\p{L}\p{N}]/u.test(t)).length;
+    // Only tokens with a letter count: pdf text splits math into "O(", "n", "2", ")".
+    const count = words.split(/\s+/).filter((t) => /\p{L}/u.test(t)).length;
     return words && count <= MAX_PHRASE_WORDS ? { n, style, words } : null;
   }
   const [x0, y0, x1, y1] = m.slice(4, 8).map(Number);

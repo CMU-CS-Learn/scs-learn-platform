@@ -28,7 +28,8 @@ test("parseMarkTag defaults a missing style and ignores words after a box", () =
   assert.deepEqual(parseMarkTag('⟦mark 0 box=0.1,0.2,0.3,0.4 "x" ⟧'), { n: 0, style: "circle", box });
 });
 
-test("parseMarkTag counts only tokens with letters or digits toward the cap", () => {
+test("parseMarkTag counts only tokens with letters toward the cap", () => {
+  assert.ok(parseMarkTag('⟦mark 0 underline "n 2 + n 2 / 2 + n 2 / 4 + n 2 / 8 ... = O( n 2 )"⟧'));
   const formula = '⟦mark 1 highlight "We only need O( n 2 ) runtime and O( n ) space"⟧';
   assert.equal(parseMarkTag(formula)?.words, "We only need O( n 2 ) runtime and O( n ) space");
   assert.ok(parseMarkTag('⟦mark 1 circle "n 2 + n 2 / 2 + n 2 / 4 + n 2 / 8"⟧'));

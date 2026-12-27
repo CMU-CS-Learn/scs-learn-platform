@@ -330,21 +330,32 @@ body {
   overflow: visible;
   pointer-events: none;
 }
+/* One bright color slides rarely use, with a white halo, so marks stand out
+   from the slide's own (often red) arrows and lines. */
+.marks-overlay-svg {
+  --mark-color: #7c3aed;
+}
 .mark-highlight {
-  fill: var(--color-primary);
-  opacity: 0.3;
-  animation: mark-fade 400ms ease-out;
+  fill: #facc15;
+  opacity: 0.45;
+  mix-blend-mode: multiply;
+  animation:
+    mark-fade 400ms ease-out,
+    mark-pulse-fill 900ms ease-in-out 400ms 2;
 }
 .mark-stroke {
   fill: none;
-  stroke: var(--color-primary);
-  stroke-width: 3;
+  stroke: var(--mark-color);
+  stroke-width: 5;
   stroke-linecap: round;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
-  /* The dash lasts only as long as the animation, so later resizes can't
-     leave gaps in the line. */
-  animation: mark-draw 400ms ease-out;
+  filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1.5px #fff);
+  /* The dash lasts only as long as the draw animation, so later resizes can't
+     leave gaps in the line. Then two pulses draw the eye to it. */
+  animation:
+    mark-draw 500ms ease-out,
+    mark-pulse 900ms ease-in-out 500ms 2;
 }
 @keyframes mark-draw {
   from {
@@ -359,6 +370,30 @@ body {
 @keyframes mark-fade {
   from {
     opacity: 0;
+  }
+}
+@keyframes mark-pulse {
+  50% {
+    stroke-width: 9;
+  }
+}
+@keyframes mark-pulse-fill {
+  50% {
+    opacity: 0.75;
+  }
+}
+/* Room for the open tutor panel (max-w-md = 28rem): the page is pushed left
+   instead of covered, so marks on the slide stay visible beside the answer.
+   Below 1400px the lesson list is hidden while the panel is open, so the slide
+   keeps a usable width. Phones keep the full-screen panel. */
+@media (min-width: 768px) {
+  html.tutor-open body {
+    padding-right: 28rem;
+  }
+}
+@media (min-width: 768px) and (max-width: 1399px) {
+  html.tutor-open nav[aria-label="Course lessons"] {
+    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

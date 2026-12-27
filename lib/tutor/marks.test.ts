@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { WordBox } from "./circle.ts";
 import { MARKUP, TUTOR } from "./config.ts";
-import { createMarkStream, findPhrase, lineRects, parseMarkTag, placeMark, stripMarks } from "./marks.ts";
+import { createEvidenceFilter, createMarkStream, findPhrase, lineRects, parseMarkTag, placeMark, stripMarks } from "./marks.ts";
 
 test("config defaults", () => {
   assert.equal(MARKUP.maxMarks, 3);
@@ -259,4 +259,23 @@ test("stripMarks drops a cut-off tag start at the end of the text", () => {
   }
   assert.equal(stripMarks("x ⟦ not a tag"), "x ⟦ not a tag");
   assert.equal(stripMarks("x ⟦max"), "x ⟦max");
+});
+
+test("evidence filter keeps word marks as underlines, drops boxes, caps the count", () => {
+  const f = createEvidenceFilter(2);
+  let out = f.push('A. ⟦mark 0 circle box=0.1,0.2,0.3,0.4⟧B. ⟦mark 0 highlight "x y"⟧ C. ⟦ma');
+  out += f.push('rk 1 arrow "z"⟧ D. ⟦mark 2 underline "w"⟧ E.');
+  out += f.end();
+  assert.equal(out, 'A. B. ⟦mark 0 underline "x y"⟧ C. ⟦mark 1 underline "z"⟧ D.  E.');
+});
+
+test("findPhrase reads a text box beside a diagram column by column", () => {
+  // Left: a 3-line text box. Right: diagram labels on the same lines.
+  const b = (text: string, x: number, line: number) => ({ text, x, y: line * 0.05, w: 0.06, h: 0.04, line });
+  const boxes = [
+    b("yields", 0.05, 0), b("best", 0.12, 0), b("3", 0.6, 0),
+    b("scoring", 0.05, 1), b("alignment", 0.12, 1), b("A", 0.6, 1),
+    b("through", 0.05, 2), b("each", 0.12, 2), b("node!", 0.19, 2), b("2", 0.6, 2),
+  ];
+  assert.deepEqual(findPhrase(boxes, "yields best scoring alignment through each node!"), [0, 1, 3, 4, 6, 7, 8]);
 });

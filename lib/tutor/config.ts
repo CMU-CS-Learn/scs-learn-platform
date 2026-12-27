@@ -102,11 +102,22 @@ export const CIRCLE = {
 /** Tutor marks up the page (docs/superpowers/specs/2026-12-24-tutor-markup-design.md). */
 export const MARKUP = {
   /**
-   * Off by default (Spandan, 2026-12-26): marks on normal answers added little.
-   * They become the drawing layer of the planned "Show me" walkthrough.
-   * TUTOR_MARKUP=on turns tags and the open-page `view` back on.
+   * TUTOR_MARKUP picks how the tutor marks the page (Spandan, 2026-12-26/27):
+   * - "evidence" (default): only underlines of the exact course words that
+   *   back up the answer, at most `evidenceMarks`. For students who want the
+   *   answer, not animations.
+   * - "on": every style, boxes on the page image too (kept for the planned
+   *   "Show me" walkthrough).
+   * - "off": no marks and no open-page `view`.
    */
-  enabled: process.env.TUTOR_MARKUP === "on",
+  mode: (process.env.TUTOR_MARKUP === "off" ? "off" : process.env.TUTOR_MARKUP === "on" ? "full" : "evidence") as
+    | "off"
+    | "evidence"
+    | "full",
+  get enabled(): boolean {
+    return this.mode !== "off";
+  },
+  evidenceMarks: 2,
   /** TUTOR_MARKUP_IMAGES=off stops sending the page image. */
   images: process.env.TUTOR_MARKUP_IMAGES !== "off",
   maxMarks: 3,

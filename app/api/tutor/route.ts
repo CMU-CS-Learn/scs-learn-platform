@@ -4,6 +4,7 @@ import { logAnthropicUsage } from "@/lib/anthropic/usage";
 import { circleSearchPlan } from "@/lib/tutor/circle";
 import { CIRCLE, MARKUP, TUTOR } from "@/lib/tutor/config";
 import { EmbeddingError } from "@/lib/tutor/embeddings";
+import { createEvidenceFilter } from "@/lib/tutor/marks";
 import {
   buildCircleContent,
   buildMarkupAddendum,
@@ -221,7 +222,9 @@ export async function POST(request: Request) {
         const system = [
           buildSystemPrompt(course),
           circle ? CIRCLE_SYSTEM_ADDENDUM : null,
-          MARKUP.enabled ? buildMarkupAddendum({ withImage, withOpenPage: openPage !== null }) : null,
+          MARKUP.enabled
+            ? buildMarkupAddendum({ withImage, withOpenPage: openPage !== null, evidenceOnly: MARKUP.mode === "evidence" })
+            : null,
         ]
           .filter(Boolean)
           .join("\n\n");
@@ -249,11 +252,16 @@ export async function POST(request: Request) {
           messages,
         });
 
+        // Evidence mode keeps only word underlines, whatever Claude wrote.
+        const filter = MARKUP.mode === "evidence" ? createEvidenceFilter(MARKUP.evidenceMarks) : null;
         for await (const event of answer) {
           if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
-            send({ type: "delta", text: event.delta.text });
+            const text = filter ? filter.push(event.delta.text) : event.delta.text;
+            if (text) send({ type: "delta", text });
           }
         }
+        const rest = filter?.end();
+        if (rest) send({ type: "delta", text: rest });
         const final = await answer.finalMessage();
         logAnthropicUsage("tutor_answer", final);
 

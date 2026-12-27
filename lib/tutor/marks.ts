@@ -127,6 +127,32 @@ export function createMarkStream(maxMarks: number = MARKUP.maxMarks) {
 }
 
 /**
+ * Evidence mode, applied on the server to Claude's raw stream: only word marks
+ * survive, all as underlines, at most `maxMarks`; any other tag is removed.
+ * The text passes through with the kept tags written back in place.
+ */
+export function createEvidenceFilter(maxMarks: number) {
+  const inner = createMarkStream(Number.MAX_SAFE_INTEGER);
+  let kept = 0;
+  function out({ text, marks }: { text: string; marks: Mark[] }): string {
+    let tags = "";
+    for (const m of marks) {
+      if (m.words === undefined || kept >= maxMarks) continue;
+      kept++;
+      tags += `⟦mark ${m.n} underline "${m.words}"⟧`;
+    }
+    return text + tags;
+  }
+  // Each piece ends at most at one "⟧", so a kept tag is written back where it was.
+  const push = (chunk: string) =>
+    chunk
+      .split(/(?<=⟧)/)
+      .map((piece) => out(inner.push(piece)))
+      .join("");
+  return { push, end: () => out(inner.end()) };
+}
+
+/**
  * A finished answer without its tags; spaces around a removed tag collapse.
  * Linear time: it also runs on history sent by the client.
  */
@@ -193,9 +219,42 @@ const norm = (w: string) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
  * words is used when that is at least 60% of them (and two or more).
  */
 export function findPhrase(boxes: WordBox[], phrase: string): number[] | null {
-  const order = boxes
+  const words = phrase.split(/\s+/).map(norm).filter(Boolean);
+  if (words.length === 0) return null;
+  const byLine = boxes
     .map((_, i) => i)
     .sort((a, b) => boxes[a].line - boxes[b].line || boxes[a].x - boxes[b].x);
+  // Reading line by line mixes columns (a text box beside a diagram), so
+  // also try reading each column top to bottom.
+  return matchIn(boxes, byLine, words) ?? matchIn(boxes, columnOrder(boxes, byLine), words);
+}
+
+/**
+ * Boxes column by column: each line is cut where a gap wider than twice the
+ * line's height separates words, and the pieces are read by column (their left
+ * edge, to 5% of the page), then top to bottom.
+ */
+function columnOrder(boxes: WordBox[], byLine: number[]): number[] {
+  const pieces: { col: number; line: number; items: number[] }[] = [];
+  let cur: (typeof pieces)[number] | null = null;
+  let prev = -1;
+  for (const i of byLine) {
+    const b = boxes[i];
+    const p = prev >= 0 ? boxes[prev] : null;
+    const gap = p && p.line === b.line ? b.x - (p.x + p.w) : Infinity;
+    if (!cur || gap > 2 * Math.max(b.h, p?.h ?? 0)) {
+      cur = { col: Math.round(b.x / 0.05), line: b.line, items: [] };
+      pieces.push(cur);
+    }
+    cur.items.push(i);
+    prev = i;
+  }
+  pieces.sort((a, b) => a.col - b.col || a.line - b.line);
+  return pieces.flatMap((p) => p.items);
+}
+
+/** The phrase in boxes read in `order`: exact first, then its longest run of at least 60% of the words. */
+function matchIn(boxes: WordBox[], order: number[], words: string[]): number[] | null {
   let hay = "";
   const owner: number[] = []; // for each character of hay, its position in order
   order.forEach((i, pos) => {
@@ -215,9 +274,7 @@ export function findPhrase(boxes: WordBox[], phrase: string): number[] | null {
     return inside;
   };
 
-  const words = phrase.split(/\s+/).map(norm).filter(Boolean);
   const n = words.length;
-  if (n === 0) return null;
   const shortest = Math.max(2, Math.ceil(0.6 * n));
   const exact = find(words.join(""));
   if (exact) return exact;

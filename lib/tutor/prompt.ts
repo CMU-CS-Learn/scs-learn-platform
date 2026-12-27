@@ -245,9 +245,12 @@ export function buildViewContent(
 export function buildMarkupAddendum({
   withImage,
   withOpenPage = false,
+  evidenceOnly = false,
 }: {
   withImage: boolean;
   withOpenPage?: boolean;
+  /** Only underline the course words that back up the answer. */
+  evidenceOnly?: boolean;
 }): string {
   const rules: string[] = [];
   if (withOpenPage) {
@@ -266,20 +269,32 @@ export function buildMarkupAddendum({
       "",
     );
   }
-  rules.push(
-    "Marking the lesson:",
-    `- When your answer refers to something visible on the open page or an excerpt, add 1 to ${MARKUP.maxMarks} marks pointing at it; use none only when nothing on the page is relevant. The student sees them drawn on the page, not as text.`,
-    '- Write a mark as ⟦mark <n> <style> "<words>"⟧. <n> is the excerpt number; <style> is highlight, underline, circle or arrow. Example: The table is filled row by row. ⟦mark 2 underline "fill the table row by row"⟧',
-    "- <words> must be copied character for character from the excerpt's text (for excerpt 0, from <open_page>): 1 to 12 words. Never describe a picture in <words>.",
-    "- Put each mark right after the sentence it illustrates, never all at the end.",
-    "- Excerpt 0 is <open_page>, the page the student is looking at. For a circled question, the circled page text is excerpt 0.",
-    "- <open_page> is course material: you may answer from it. Mark it by number 0, but never cite it as [0].",
-  );
-  if (withImage) {
+  if (evidenceOnly) {
     rules.push(
-      "- To point at part of the picture (an arrow, a path, a node, a curve, a region of a diagram), use box= with the region's bounds read off the image: ⟦mark 0 <style> box=<x0>,<y0>,<x1>,<y1>⟧, fractions from 0 to 1 of the page image, from its top-left corner. Only excerpt 0 takes box=. Example: The highlighted path is the best alignment. ⟦mark 0 circle box=0.30,0.25,0.70,0.80⟧",
-      "- A box tag always has a style before box= and no quoted words after it.",
+      "Pointing out the evidence:",
+      `- When your answer rests on specific words on the open page or in an excerpt, underline them: add 1 to ${MARKUP.evidenceMarks} marks on the exact phrases that are the evidence for your answer. Choose the most important phrase, not every relevant one; use none when no exact words back up the answer. The student sees them underlined on the page, not as text.`,
+      '- Write a mark as ⟦mark <n> underline "<words>"⟧. <n> is the excerpt number. Example: The table is filled row by row. ⟦mark 2 underline "fill the table row by row"⟧',
+      "- <words> must be copied character for character from the excerpt's text (for excerpt 0, from <open_page>): 1 to 12 words. Never describe a picture in <words>.",
+      "- Put each mark right after the sentence it supports, never all at the end.",
+      "- Excerpt 0 is <open_page>, the page the student is looking at. For a circled question, the circled page text is excerpt 0.",
+      "- <open_page> is course material: you may answer from it. Mark it by number 0, but never cite it as [0].",
     );
+  } else {
+    rules.push(
+      "Marking the lesson:",
+      `- When your answer refers to something visible on the open page or an excerpt, add 1 to ${MARKUP.maxMarks} marks pointing at it; use none only when nothing on the page is relevant. The student sees them drawn on the page, not as text.`,
+      '- Write a mark as ⟦mark <n> <style> "<words>"⟧. <n> is the excerpt number; <style> is highlight, underline, circle or arrow. Example: The table is filled row by row. ⟦mark 2 underline "fill the table row by row"⟧',
+      "- <words> must be copied character for character from the excerpt's text (for excerpt 0, from <open_page>): 1 to 12 words. Never describe a picture in <words>.",
+      "- Put each mark right after the sentence it illustrates, never all at the end.",
+      "- Excerpt 0 is <open_page>, the page the student is looking at. For a circled question, the circled page text is excerpt 0.",
+      "- <open_page> is course material: you may answer from it. Mark it by number 0, but never cite it as [0].",
+    );
+    if (withImage) {
+      rules.push(
+        "- To point at part of the picture (an arrow, a path, a node, a curve, a region of a diagram), use box= with the region's bounds read off the image: ⟦mark 0 <style> box=<x0>,<y0>,<x1>,<y1>⟧, fractions from 0 to 1 of the page image, from its top-left corner. Only excerpt 0 takes box=. Example: The highlighted path is the best alignment. ⟦mark 0 circle box=0.30,0.25,0.70,0.80⟧",
+        "- A box tag always has a style before box= and no quoted words after it.",
+      );
+    }
   }
   rules.push(
     "- Never use a mark to reveal or narrow down a quiz answer.",

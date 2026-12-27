@@ -101,8 +101,12 @@ export const CIRCLE = {
 
 /** Tutor marks up the page (docs/superpowers/specs/2026-12-24-tutor-markup-design.md). */
 export const MARKUP = {
-  /** TUTOR_MARKUP=off turns off tags and the open-page `view`. */
-  enabled: process.env.TUTOR_MARKUP !== "off",
+  /**
+   * Off by default (Spandan, 2026-12-26): marks on normal answers added little.
+   * They become the drawing layer of the planned "Show me" walkthrough.
+   * TUTOR_MARKUP=on turns tags and the open-page `view` back on.
+   */
+  enabled: process.env.TUTOR_MARKUP === "on",
   /** TUTOR_MARKUP_IMAGES=off stops sending the page image. */
   images: process.env.TUTOR_MARKUP_IMAGES !== "off",
   maxMarks: 3,

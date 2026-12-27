@@ -14,18 +14,23 @@ export type Mark = { n: number; style: MarkStyle; words?: string; box?: Box };
 const MAX_PHRASE_WORDS = 12;
 const NUM = String.raw`(\d+(?:\.\d+)?|\.\d+)`;
 const PARSE = new RegExp(
-  String.raw`^⟦mark\s+(\d+)\s+(highlight|underline|circle|arrow)\s+(?:"([\s\S]*)"|box=${NUM},${NUM},${NUM},${NUM})⟧$`,
+  String.raw`^⟦mark\s+(\d+)(?:\s+(highlight|underline|circle|arrow))?\s+(?:"([\s\S]*)"|box=${NUM},${NUM},${NUM},${NUM}(?:\s+"[^"]*")?)\s*⟧$`,
 );
 
-/** One whole tag, `⟦` to `⟧`; malformed ones are null. */
+/**
+ * One whole tag, `⟦` to `⟧`; malformed ones are null. A missing style defaults
+ * (highlight for words, circle for a box), and words after a box are ignored.
+ */
 export function parseMarkTag(tag: string): Mark | null {
   const m = PARSE.exec(tag);
   if (!m) return null;
   const n = Number(m[1]);
-  const style = m[2] as MarkStyle;
-  if (m[3] !== undefined) {
-    const words = m[3].trim();
-    const count = words.split(/\s+/).length;
+  const words3 = m[3];
+  const style = (m[2] ?? (words3 !== undefined ? "highlight" : "circle")) as MarkStyle;
+  if (words3 !== undefined) {
+    const words = words3.trim();
+    // Only tokens with a letter or digit count: pdf text splits math into "O(", "n", "2", ")".
+    const count = words.split(/\s+/).filter((t) => /[\p{L}\p{N}]/u.test(t)).length;
     return words && count <= MAX_PHRASE_WORDS ? { n, style, words } : null;
   }
   const [x0, y0, x1, y1] = m.slice(4, 8).map(Number);

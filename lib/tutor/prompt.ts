@@ -278,6 +278,7 @@ export function buildMarkupAddendum({
   if (withImage) {
     rules.push(
       "- To point at part of the picture (an arrow, a path, a node, a curve, a region of a diagram), use box= with the region's bounds read off the image: ⟦mark 0 <style> box=<x0>,<y0>,<x1>,<y1>⟧, fractions from 0 to 1 of the page image, from its top-left corner. Only excerpt 0 takes box=. Example: The highlighted path is the best alignment. ⟦mark 0 circle box=0.30,0.25,0.70,0.80⟧",
+      "- A box tag always has a style before box= and no quoted words after it.",
     );
   }
   rules.push(

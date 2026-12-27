@@ -19,6 +19,21 @@ test("parseMarkTag reads word and area marks", () => {
   });
 });
 
+test("parseMarkTag defaults a missing style and ignores words after a box", () => {
+  assert.deepEqual(parseMarkTag('⟦mark 1 "a b"⟧'), { n: 1, style: "highlight", words: "a b" });
+  const box = { x0: 0.1, y0: 0.2, x1: 0.3, y1: 0.4 };
+  assert.deepEqual(parseMarkTag("⟦mark 0 box=0.1,0.2,0.3,0.4⟧"), { n: 0, style: "circle", box });
+  assert.deepEqual(parseMarkTag('⟦mark 0 box=0.1,0.2,0.3,0.4 "the arrow"⟧'), { n: 0, style: "circle", box });
+  assert.deepEqual(parseMarkTag('⟦mark 0 arrow box=0.1,0.2,0.3,0.4 "x"⟧'), { n: 0, style: "arrow", box });
+  assert.deepEqual(parseMarkTag('⟦mark 0 box=0.1,0.2,0.3,0.4 "x" ⟧'), { n: 0, style: "circle", box });
+});
+
+test("parseMarkTag counts only tokens with letters or digits toward the cap", () => {
+  const formula = '⟦mark 1 highlight "We only need O( n 2 ) runtime and O( n ) space"⟧';
+  assert.equal(parseMarkTag(formula)?.words, "We only need O( n 2 ) runtime and O( n ) space");
+  assert.ok(parseMarkTag('⟦mark 1 circle "n 2 + n 2 / 2 + n 2 / 4 + n 2 / 8"⟧'));
+});
+
 test("parseMarkTag rejects malformed tags", () => {
   const bad = [
     '⟦mark 1 wiggle "a"⟧',

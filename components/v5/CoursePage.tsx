@@ -5,7 +5,8 @@ import { useState } from "react";
 import Header from "./Header";
 import Footer from "./Footer";
 import { ArrowRight, BtnRed, InfoTip, MoreCoursesBand } from "./ui";
-import { ROUTES, SCS_LEARN_YOUTUBE_URL } from "./links";
+import { ROUTES } from "./links";
+import { PLAYLISTS } from "./data";
 
 const UNITS: [string, number][] = [
   ["Getting started with Python", 4],
@@ -27,10 +28,12 @@ const GLANCE: { k: string; v: string; icon: React.ReactNode }[] = [
   { k: "Cost", v: "Free", icon: <><path d="M20 12l-8 8-9-9V3h8z" /><circle cx="7.5" cy="7.5" r="1.3" /></> },
 ];
 
+const PLAYLIST = PLAYLISTS["15-110"];
+
 const MORE = [
-  { title: "Principles of Software Construction", level: "Undergraduate level", img: "/v5/cov-17214.jpg" },
-  { title: "Machine Learning with Large Datasets", level: "Master’s level", img: "/v5/cov-10605.jpg" },
-  { title: "Software Architectures", level: "Master’s level", img: "/v5/cov-17635.jpg" },
+  { num: "17-214", title: "Principles of Software Construction", level: "Undergraduate level", img: "/v5/cov-17214.jpg" },
+  { num: "10-605", title: "Machine Learning with Large Datasets", level: "Master’s level", img: "/v5/cov-10605.jpg" },
+  { num: "17-635", title: "Software Architectures", level: "Master’s level", img: "/v5/cov-17635.jpg" },
 ];
 
 // Lectures are numbered straight through the units.
@@ -73,7 +76,19 @@ export default function CoursePage() {
                 <Link className="vxname" href={ROUTES.franceska}>
                   Franceska Xhakaj
                 </Link>
-                <BtnRed href={ROUTES.earlyAccess}>Get Early Access</BtnRed>
+                <div className="vxbtns">
+                  <BtnRed
+                    href={PLAYLIST}
+                    icon={
+                      <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M8 5.5v13l11-6.5z" fill="currentColor" />
+                      </svg>
+                    }
+                  >
+                    Watch the lectures
+                  </BtnRed>
+                  <BtnRed href={ROUTES.earlyAccess}>Get Early Access</BtnRed>
+                </div>
               </div>
             </div>
           </section>
@@ -124,7 +139,7 @@ export default function CoursePage() {
               <span>Sample course outline</span>
               <InfoTip label="About this outline">The topics and lecture order may change.</InfoTip>
             </h2>
-            <p>All lecture links open the CS Learn YouTube channel. Search for “15-110” there to find the videos.</p>
+            <p>Every lecture link opens the 15-110 playlist on YouTube.</p>
             <div className="ulist">
               {units.map((u, i) => {
                 const isOpen = open === i;
@@ -146,7 +161,7 @@ export default function CoursePage() {
                       <ul className="lecs">
                         {u.lectures.map((n) => (
                           <li key={n}>
-                            <a className="lec" href={SCS_LEARN_YOUTUBE_URL} aria-label={`Lecture ${n}: Browse the CS Learn YouTube channel`}>
+                            <a className="lec" href={PLAYLIST} aria-label={`Lecture ${n}: open the 15-110 playlist on YouTube`}>
                               Lecture {n}{" "}
                               <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
                                 <path d="M8 5.5v13l11-6.5z" fill="currentColor" />
@@ -190,7 +205,7 @@ export default function CoursePage() {
             </div>
             <div className="minis">
               {MORE.map((m) => (
-                <article className="mini" key={m.title}>
+                <a className="mini" key={m.title} href={PLAYLISTS[m.num]} aria-label={`${m.num} ${m.title}: watch the lectures on YouTube`}>
                   <img src={m.img} alt="" style={{ width: "100%", aspectRatio: "760 / 424", objectFit: "cover", display: "block" }} />
                   <div style={{ padding: "20px 22px 22px", display: "flex", flexDirection: "column", flex: 1 }}>
                     <span className="serif" style={{ color: "var(--black)", fontSize: "var(--fs-h4)", fontWeight: 700, lineHeight: 1.2 }}>
@@ -200,7 +215,7 @@ export default function CoursePage() {
                       {m.level}
                     </span>
                   </div>
-                </article>
+                </a>
               ))}
             </div>
           </section>

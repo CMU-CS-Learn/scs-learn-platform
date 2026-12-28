@@ -42,3 +42,19 @@ export function parseCourseFolderName(folderName: string): { code: string; title
     `Couldn't find a courseware code in the folder name "${trimmed}". Name your Drive folder like "02-251 Introduction to Bioinformatics".`
   );
 }
+
+/**
+ * Best guess at a course code and title from a source's names (a folder name,
+ * a repository's name and description, a site's page title), first match
+ * wins. code is "" when none of them carries a CMU-style code; the
+ * instructor fills it in.
+ */
+export function guessCourseCodeAndTitle(names: (string | null | undefined)[]): { code: string; title: string } {
+  const candidates = names.map((n) => n?.trim()).filter((n): n is string => Boolean(n));
+  for (const name of candidates) {
+    if (!CMU_COURSE_CODE.test(name)) continue;
+    const { code, title } = parseCourseFolderName(name);
+    return { code, title: title.replace(/^[/\d\s]+(?=\D)/, "").trim() || title };
+  }
+  return { code: "", title: cleanTitle((candidates[0] ?? "").replace(/[-_]+/g, " ")) };
+}

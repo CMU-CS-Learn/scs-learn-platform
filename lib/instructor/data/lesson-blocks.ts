@@ -24,6 +24,8 @@ export type LessonBlockPatch =
       title: string | null;
       sourceDriveFileId: string | null;
       videoUrl: string;
+      /** Video checkpoints (lib/lesson/checkpoints.ts), stored in body_html. */
+      checkpointsJson?: string | null;
     }
   | {
       kind: "question_group";
@@ -101,7 +103,9 @@ export async function addLessonBlock(lessonId: string, patch: LessonBlockPatch):
         ? patch.bodyHtml
         : patch.kind === "course_notes"
           ? patch.bodyHtml
-          : null,
+          : patch.kind === "video"
+            ? (patch.checkpointsJson ?? null)
+            : null,
     rendered_image_urls: patch.kind === "slide_file" ? patch.renderedImageUrls ?? null : null,
     video_url: patch.kind === "video" ? patch.videoUrl : null,
     question_group_id: patch.kind === "question_group" ? patch.questionGroupId : null,

@@ -79,7 +79,7 @@ export default function HomePage() {
                 <h2 id="yt-h" className="yr y1" style={{ width: 721 }}>
                   Watch real CMU lectures on YouTube
                 </h2>
-                <p className="yr y2">These lectures are recorded in CMU classrooms. Anyone can watch for free.</p>
+                <p className="yr y2">Recorded in CMU classrooms, right down to the questions students ask and the answers professors give. Anyone can watch, for free.</p>
                 <div className="ctas yr y3">
                   <BtnRed href={SCS_LEARN_YOUTUBE_URL}>Watch on YouTube</BtnRed>
                   <BtnRed href={ROUTES.courses}>View all courses</BtnRed>

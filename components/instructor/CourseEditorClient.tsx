@@ -6,6 +6,7 @@ import LessonSettingsSidebar from "@/components/instructor/LessonSettingsSidebar
 import LessonEditor from "@/components/instructor/LessonEditor";
 import BlockLessonViewer from "@/components/instructor/BlockLessonViewer";
 import InstructorExternalLessonPane from "@/components/instructor/InstructorExternalLessonPane";
+import InstructorProgrammingLessonPane from "@/components/instructor/InstructorProgrammingLessonPane";
 import {
   lessonLabelToType,
   lessonTypeToLabel,
@@ -393,6 +394,7 @@ export default function CourseEditorClient({
   const selectedLessonHasQuizQuestions =
     selectedLesson?.type === "quiz" ||
     (selectedLesson?.type !== "external" &&
+      selectedLesson?.type !== "programming" &&
       (selectedLesson?.blocks.some((block) => (block.questions?.length ?? 0) > 0) ?? false));
 
   const updateQuizCompletionThresholdForLesson = (threshold: number) => {
@@ -450,7 +452,16 @@ export default function CourseEditorClient({
 
       <div className="min-h-0 h-full overflow-hidden bg-white">
         {selectedLessonId && selectedLesson && selectedLesson.contentSource === "blocks" ? (
-          selectedLesson.type === "external" || selectedLesson.ltiLinkId ? (
+          selectedLesson.type === "programming" ? (
+            <InstructorProgrammingLessonPane
+              key={`programming-${selectedLessonId}`}
+              courseCode={course.code}
+              lessonId={selectedLesson.id}
+              lessonTitle={selectedLesson.title}
+              onTitleChange={(title) => updateSelectedLesson({ title })}
+              blocks={selectedLesson.blocks}
+            />
+          ) : selectedLesson.type === "external" || selectedLesson.ltiLinkId ? (
             <InstructorExternalLessonPane
               key={`external-${selectedLessonId}`}
               lessonId={selectedLesson.id}

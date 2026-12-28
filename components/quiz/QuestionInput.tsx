@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo } from "react";
-import { InlineStem, inlineSelectClass, inlineTextInputClass } from "@/components/quiz/InlineStem";
+import RichText from "@/components/quiz/RichText";
+import { InlineStem, MarkdownStem, inlineSelectClass, inlineTextInputClass } from "@/components/quiz/InlineStem";
 import {
   decodeMultipleSelectResponse,
   encodeMultipleSelectResponse,
@@ -193,7 +194,7 @@ function InlineDropdownInput({
   if (slots.length === 0) {
     return (
       <div className="flex flex-col gap-2">
-        <p className="text-sm font-medium whitespace-pre-wrap">{promptText}</p>
+        <RichText className="font-medium">{promptText}</RichText>
         <p className="text-xs text-amber-700">
           Add {"{{b1}}"} or ___ placeholders in the question text for each dropdown.
         </p>
@@ -202,11 +203,9 @@ function InlineDropdownInput({
   }
 
   return (
-    <InlineStem>
-      {slots.map((slot, i) => {
-        if (slot.kind === "text") {
-          return <span key={i}>{slot.value}</span>;
-        }
+    <MarkdownStem
+      parts={slots.map((slot, i) => {
+        if (slot.kind === "text") return slot.value;
         const { blank } = slot;
         const options = blank.options ?? blanks.find((b) => b.id === blank.id)?.options ?? [];
         return (
@@ -225,7 +224,7 @@ function InlineDropdownInput({
           </select>
         );
       })}
-    </InlineStem>
+    />
   );
 }
 
@@ -524,7 +523,7 @@ function MultiBlankInput({
   if (slots.length === 0) {
     return (
       <div className="flex flex-col gap-2">
-        <p className="text-sm font-medium whitespace-pre-wrap">{promptText}</p>
+        <RichText className="font-medium">{promptText}</RichText>
         <p className="text-xs text-amber-700">
           Add {"{{b1}}"} or ___ placeholders in the question text for each blank.
         </p>
@@ -533,11 +532,9 @@ function MultiBlankInput({
   }
 
   return (
-    <InlineStem>
-      {slots.map((slot, i) => {
-        if (slot.kind === "text") {
-          return <span key={i}>{slot.value}</span>;
-        }
+    <MarkdownStem
+      parts={slots.map((slot, i) => {
+        if (slot.kind === "text") return slot.value;
         const { id } = slot.blank;
         return (
           <input
@@ -551,7 +548,7 @@ function MultiBlankInput({
           />
         );
       })}
-    </InlineStem>
+    />
   );
 }
 
@@ -566,9 +563,9 @@ function ClozeInput({
   const values = parseResponseObject(response);
 
   return (
-    <InlineStem>
-      {segments.map((seg, i) => {
-        if (seg.type === "text") return <span key={i}>{seg.value}</span>;
+    <MarkdownStem
+      parts={segments.map((seg, i) => {
+        if (seg.type === "text") return seg.value ?? "";
         if (seg.inputType === "dropdown" && seg.options) {
           return (
             <select
@@ -598,7 +595,7 @@ function ClozeInput({
           />
         );
       })}
-    </InlineStem>
+    />
   );
 }
 

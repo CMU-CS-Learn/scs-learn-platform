@@ -1,5 +1,6 @@
 "use server";
 
+import { parseCheckpoints } from "@/lib/lesson/checkpoints";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getTaughtCourseIds, requireCourseInstructor, requireInstructor } from "@/lib/instructor/data/current-instructor";
@@ -132,10 +133,11 @@ function toLessonItem(row: LessonRow): LessonItem {
       kind: block.kind,
       title: block.title,
       renderMode: block.render_mode,
-      bodyHtml: block.body_html,
+      bodyHtml: block.kind === "video" ? null : block.body_html,
       renderedImageUrls: block.rendered_image_urls,
       pdfUrl: pdfUrlForBlock(block, row.attachments),
       videoUrl: block.video_url,
+      checkpoints: block.kind === "video" ? parseCheckpoints(block.body_html) : null,
       questionGroupId: block.question_groups?.id ?? null,
       questions: block.question_groups
         ? [...block.question_groups.questions].sort((a, b) => a.position - b.position).map(toQuestionView)
@@ -261,6 +263,13 @@ export async function createCourse(input: CreateCourseInput): Promise<{ code: st
 
   if (!code || !title) {
     throw new Error("All fields are required.");
+  }
+  // The code is the course's URL segment (/instructor/<code>/edit): a "/"
+  // splits it into extra path segments and the course's pages 404.
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(code)) {
+    throw new Error(
+      'Courseware codes can use letters, numbers, dots and dashes only, since the code appears in links. For a cross-listed course, use one number (e.g. "17-445") and put the rest in the title.'
+    );
   }
 
   const supabase = await createClient();

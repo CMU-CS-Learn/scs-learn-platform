@@ -83,6 +83,12 @@ async function main() {
     console.error(`No server at ${BASE.origin} (${first.error}). Start the dev server first; see SKILL.md.`);
     process.exit(2);
   }
+  const firstTarget = first.location ? new URL(first.location, BASE) : null;
+  if (first.status >= 300 && first.status < 400 && firstTarget !== null && firstTarget.host !== BASE.host) {
+    console.error(`${BASE.origin} redirects to ${firstTarget.host}, which looks like a sign-in wall (Vercel previews have one).`);
+    console.error("The route check only works against a local server or the live site; see layer 3 in SKILL.md.");
+    process.exit(2);
+  }
 
   console.log(`\nPublic pages at ${BASE.origin}`);
   const assets = new Set();

@@ -21,6 +21,8 @@
 
 import { createHash } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
+import Anthropic from "@anthropic-ai/sdk";
+import { createCanvas } from "@napi-rs/canvas";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { CHUNKING, EMBEDDING } from "../lib/tutor/config.ts";
 import { embedTexts, estimateTokens, toVectorLiteral } from "../lib/tutor/embeddings.ts";
@@ -72,6 +74,44 @@ async function pdfPages(data: Uint8Array): Promise<PageText[]> {
       .replace(/[\u0000-\u001f\u007f]/g, " ")
       .replace(/\s+/g, " ")
       .trim();
+    pages.push({ page: i, text });
+  }
+  await doc.loadingTask?.destroy?.();
+  return pages;
+}
+
+// Fallback for scanned or handwritten PDFs with no text layer: render each
+// page and have Claude transcribe it (far better than OCR on handwriting).
+// Returns [] without ANTHROPIC_API_KEY, so ingestion skips the file as before.
+const TRANSCRIBE_MODEL = "claude-haiku-5-5";
+async function ocrPages(data: Uint8Array): Promise<PageText[]> {
+  if (!process.env.ANTHROPIC_API_KEY) return [];
+  const client = new Anthropic();
+  const doc = await getDocument({ data, verbosity: 0 }).promise;
+  const pages: PageText[] = [];
+  for (let i = 1; i <= doc.numPages; i++) {
+    const page = await doc.getPage(i);
+    const base = page.getViewport({ scale: 1 });
+    const viewport = page.getViewport({ scale: Math.min(2.5, 1568 / Math.max(base.width, base.height)) });
+    const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await page.render({ canvasContext: ctx as any, viewport, canvas: canvas as any }).promise;
+    const msg = await client.messages.create({
+      model: TRANSCRIBE_MODEL,
+      max_tokens: 2000,
+      messages: [{
+        role: "user",
+        content: [
+          { type: "image", source: { type: "base64", media_type: "image/png", data: canvas.toBuffer("image/png").toString("base64") } },
+          { type: "text", text: "Transcribe this page of course notes exactly as written, in reading order. Write math in plain LaTeX-style text (e.g. D_{i,j}, (D_{i,k} + D_{j,k} - D_{i,j})/2). Describe any diagram in one short bracketed line. Output only the transcription." },
+        ],
+      }],
+    });
+    const text = msg.content.map((b) => (b.type === "text" ? b.text : "")).join(" ")
+      .replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
     pages.push({ page: i, text });
   }
   await doc.loadingTask?.destroy?.();
@@ -162,12 +202,19 @@ async function main() {
     const bytes = new Uint8Array(await blob.arrayBuffer());
     let pages: PageText[];
     try {
-      pages = dropBuildPages(await pdfPages(bytes));
+      pages = dropBuildPages(await pdfPages(bytes.slice()));
     } catch (e) {
       console.warn(`  ! could not read ${fileName}: ${(e as Error).message}`);
       continue;
     }
-    const raw = chunkPages(pages, { wordsPerChunk: CHUNKING.wordsPerChunk, overlap: CHUNKING.overlap });
+    let raw = chunkPages(pages, { wordsPerChunk: CHUNKING.wordsPerChunk, overlap: CHUNKING.overlap });
+    let ocr = false;
+    if (raw.length === 0) {
+      console.log(`  … ${fileName}: no text layer, transcribing with Claude`);
+      pages = dropBuildPages(await ocrPages(bytes.slice()));
+      raw = chunkPages(pages, { wordsPerChunk: CHUNKING.wordsPerChunk, overlap: CHUNKING.overlap });
+      ocr = raw.length > 0;
+    }
     if (raw.length === 0) {
       skippedEmpty++;
       console.warn(`  ! ${fileName}: no extractable text (image-only slides?), skipping`);
@@ -181,7 +228,7 @@ async function main() {
         text: c.text,
         embedInput,
         contentHash: finish(embedInput),
-        meta: { page_start: c.pageStart, page_end: c.pageEnd, chapter: where },
+        meta: { page_start: c.pageStart, page_end: c.pageEnd, chapter: where, ...(ocr ? { transcribed: true } : {}) },
       };
     });
     sources.push({

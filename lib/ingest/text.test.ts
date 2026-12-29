@@ -82,3 +82,11 @@ describe("extractMarkdownLinks", () => {
     assert.equal(link?.context, "2. Intro to makemore: YouTube video lecture");
   });
 });
+
+it("extractPageLinks keeps menus out unless asked, so a crawler can follow navbar-only pages", () => {
+  const html = `<nav><a href="assignments.html">Assignments</a></nav><main><a href="notes.pdf">Notes</a></main>`;
+  const content = extractPageLinks(html, "https://site.edu/~c/").map((l) => l.href);
+  const all = extractPageLinks(html, "https://site.edu/~c/", { includeNavigation: true }).map((l) => l.href);
+  assert.deepEqual(content, ["https://site.edu/~c/notes.pdf"]);
+  assert.deepEqual(all, ["https://site.edu/~c/assignments.html", "https://site.edu/~c/notes.pdf"]);
+});

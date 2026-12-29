@@ -2,7 +2,10 @@ import { createHash } from "node:crypto";
 import type { ContentBlock } from "@/lib/ingest/ai";
 import { structuredCall } from "@/lib/ingest/ai";
 import { readArchive, zipFiles, ARCHIVE_EXTENSIONS, type ArchiveEntry } from "@/lib/ingest/code/archive";
-import { detectGrader, type GraderManifest } from "@/lib/ingest/code/detect";
+import { detectGrader, type GraderManifest, type RubricAssignment } from "@/lib/ingest/code/detect";
+import { missingDataFiles, TRUSTED_TEST_HELPER, trustedTestCommands } from "@/lib/ingest/code/embedded-tests";
+import { autogradedScoring } from "@/lib/ingest/code/scoring";
+import { Groups, matchByName } from "@/lib/ingest/code/match";
 import { mapWithConcurrencyLimit } from "@/lib/ingest/concurrency";
 import { classificationContent, resolveFile } from "@/lib/ingest/normalize";
 import type { CodeBundle, ImportContext, SourceFile, StagedFile } from "@/lib/ingest/types";
@@ -15,6 +18,13 @@ import { createServiceClient } from "@/lib/supabase/service";
 // grader files, how to run them, what students submit, points, and a
 // separate starter download. Nothing here runs code; building images and
 // smoke-testing belong to the grading engine.
+//
+// One assignment's code is often spread over several links: the starter repo
+// on GitHub, the grader in a Drive folder, the handout on the course site. So
+// bundles are read first, then matched into assignments - by shared handout,
+// then by the assignment's name ("Individual Assignment 4" = "i4"), then by AI
+// for graders still unplaced - including assignments and lessons an earlier
+// import already created. Each group is stored as one assignment.
 
 const BUCKET = "course-private";
 const MAX_BUNDLES = 60;
@@ -25,7 +35,14 @@ const MAX_KEY_FILE_CHARS = 4000;
 const MAX_KEY_FILES_CHARS = 30_000;
 const MAX_TREE_PATHS = 400;
 
-export type ProgrammingImportResult = { stored: number; skippedExisting: number; notAssignments: number; warnings: string[] };
+export type ProgrammingImportResult = {
+  stored: number;
+  /** Bundles (a grader, a starter) added to an assignment that was already stored. */
+  attachedToExisting?: number;
+  skippedExisting: number;
+  notAssignments: number;
+  warnings: string[];
+};
 
 type Analysis = {
   role: AssignmentDetails["role"] | "not_an_assignment";
@@ -235,11 +252,77 @@ function guessWithoutAi(bundle: CodeBundle, manifest: GraderManifest): Analysis 
 }
 
 /**
+ * A rubric grader's reading of one assignment, straight from its config (no
+ * AI): its checks and points, and the command that grades one repository.
+ */
+function rubricAnalysis(bundle: CodeBundle, manifest: GraderManifest, assignment: RubricAssignment, usesModel: boolean): Analysis {
+  const checksTotal = assignment.problems.reduce((n, p) => n + (p.maxScore ?? 0), 0);
+  const total = assignment.totalPoints ?? (checksTotal || null);
+  const entrypoint = manifest.config.entrypoint;
+  const python = (manifest.languages.py ?? 0) > 0;
+  const notes = [
+    "A rubric grader: its scores are drafts for course staff to review before students see them, not final autograded scores.",
+    total !== null && checksTotal < total
+      ? `Its checks cover ${checksTotal} of ${total} points. The other ${total - checksTotal} (graded by course staff, e.g. office hours) were left out of the total, so learners aren't marked down for points nobody can grade.`
+      : null,
+    entrypoint ? null : "How to run the grader wasn't found; set the grading command.",
+    usesModel ? "It calls an AI model, so grading needs network access and an API key." : null,
+  ].filter((n): n is string => Boolean(n));
+  return {
+    role: "autograder",
+    notAssignmentReason: "",
+    title: assignment.name,
+    writeupFileId: null,
+    language: python ? "py" : (Object.entries(manifest.languages).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null),
+    summary: `${assignment.problems.length} rubric checks (${checksTotal} points) graded from the student's repository by "${bundle.name}".`,
+    submissionFiles: [],
+    acceptedExtensions: [],
+    // It grades a repository at a commit, which students hand in as a link.
+    isLinkSubmission: true,
+    hiddenPaths: [],
+    solutionPaths: [],
+    handoutArchivePath: null,
+    runSpec: {
+      image: python ? "python:3.12-slim" : "node:20-slim",
+      setup: python ? ["pip install ."] : ["npm install"],
+      workdir: null,
+      submissionDestination: "/submission",
+      commands: entrypoint ? [{ name: assignment.key, run: `${entrypoint} --assignment ${assignment.key} --repo-path /submission`, points: checksTotal || null }] : [],
+      resultFormat: "rubric_report",
+      timeoutSeconds: 1800,
+      needsNetwork: usesModel,
+    },
+    // Only what the checks grade: staff-graded points would be a permanent loss without staff.
+    points: checksTotal || total,
+    scoreCategories: assignment.problems,
+    maxSubmissions: null,
+    confidence: "high",
+    reviewNotes: notes,
+  };
+}
+
+/** Whether a grader's dependencies include an AI model client. */
+async function callsAiModel(entries: ArchiveEntry[]): Promise<boolean> {
+  const manifests = entries.filter((e) => /(^|\/)(pyproject\.toml|requirements\.txt|package\.json)$/.test(e.path) && e.size < 256 * 1024);
+  for (const entry of manifests) {
+    if (/\b(litellm|anthropic|openai|langchain|google-generativeai)\b/i.test((await entry.read()).toString("utf-8"))) return true;
+  }
+  return false;
+}
+
+/**
  * The run spec, from the grader's own format where there is one (no AI
  * guessing), else the AI's proposal. Paths are inside the container.
  */
-export function buildRunSpec(manifest: GraderManifest, analysis: Analysis, primarySubmission: string | null): RunSpec {
+export function buildRunSpec(
+  manifest: GraderManifest,
+  analysis: Analysis,
+  primarySubmission: string | null,
+  /** The instructor's version of the submitted file, when it carries its own tests (15-110 style). */
+  embeddedTests?: { path: string; source: string } | null
+): RunSpec {
   const proposed = analysis.runSpec;
+  if (manifest.format === "rubric") return { ...proposed, workdir: "/grader" };
   if (manifest.format === "autolab") {
     const autograder = manifest.graderFiles.find((p) => /autograde-Makefile$/i.test(p)) ?? "autograde-Makefile";
     const dir = autograder.replace(/[^/]*$/, "");
@@ -273,6 +356,21 @@ export function buildRunSpec(manifest: GraderManifest, analysis: Analysis, prima
   }
   const resultFormat: ResultFormat =
     manifest.format === "github_classroom" ? "test_commands" : proposed.resultFormat === "autolab_scores_line" || proposed.resultFormat === "gradescope_results_json" ? "test_summary" : proposed.resultFormat;
+  if (manifest.format === "tests" && embeddedTests && /\.py$/.test(embeddedTests.path)) {
+    // Tests live in the file students submit: run them from the instructor's copy instead.
+    const trusted = trustedTestCommands(embeddedTests.path, embeddedTests.source, proposed.commands, analysis.scoreCategories);
+    return {
+      image: proposed.image || "python:3.12-slim",
+      setup: [...proposed.setup, ...trusted.setup],
+      workdir: "/grader",
+      submissionDestination: embeddedTests.path,
+      commands: trusted.commands,
+      resultFormat: "test_commands",
+      timeoutSeconds: Math.min(Math.max(proposed.timeoutSeconds || 300, 30), 1800),
+      needsNetwork: proposed.needsNetwork,
+      helpers: [TRUSTED_TEST_HELPER],
+    };
+  }
   return {
     image: proposed.image,
     setup: proposed.setup,
@@ -357,7 +455,7 @@ async function buildStarter(entries: ArchiveEntry[], analysis: Analysis, manifes
 
 async function alreadyStored(courseId: string): Promise<Set<string>> {
   const supabase = createServiceClient();
-  const { data, error } = await supabase.from("programming_assignments").select("source_ref").eq("course_id", courseId);
+  const { data, error } = await supabase.from("programming_assignments").select("source_ref, details").eq("course_id", courseId);
   if (error) {
     throw new Error(
       /relation .* does not exist|could not find the table/i.test(error.message)
@@ -365,7 +463,7 @@ async function alreadyStored(courseId: string): Promise<Set<string>> {
         : error.message
     );
   }
-  return new Set((data ?? []).map((r) => r.source_ref as string));
+  return new Set((data ?? []).flatMap((r) => [r.source_ref as string, ...((r.details as AssignmentDetails | null)?.sourceRefs ?? [])]));
 }
 
 /**
@@ -374,10 +472,11 @@ async function alreadyStored(courseId: string): Promise<Set<string>> {
  * - a lecture that merely holds it among other files stays as it is - and
  * never over a quiz or an LTI/Cogniterra activity.
  */
-async function makeProgrammingLesson(lessonId: string, writeupRef: string): Promise<string | null> {
+async function makeProgrammingLesson(lessonId: string, writeupRef: string | null): Promise<string | null> {
   const supabase = createServiceClient();
   const { data: lesson } = await supabase.from("lessons").select("type, source_drive_file_id").eq("id", lessonId).maybeSingle();
-  if (!lesson || lesson.source_drive_file_id !== writeupRef || !["lesson", "external"].includes(lesson.type as string)) return null;
+  // writeupRef null: the assignment was matched to the lesson as a whole (by name), not through one of its files.
+  if (!lesson || (writeupRef !== null && lesson.source_drive_file_id !== writeupRef) || !["lesson", "external"].includes(lesson.type as string)) return null;
   const { count } = await supabase.from("lti_links").select("*", { count: "exact", head: true }).eq("lesson_id", lessonId);
   if (count) return null;
   const { error } = await supabase.from("lessons").update({ type: "programming" }).eq("id", lessonId);
@@ -416,6 +515,104 @@ async function syncStoredAssignments(courseId: string): Promise<string | null> {
   return null;
 }
 
+/** One assignment's worth of code read from one bundle (a rubric grader yields one per assignment it grades). */
+type Found = {
+  bundle: CodeBundle;
+  /** What a re-import recognizes: the bundle id, plus "#<key>" for one assignment of a rubric grader. */
+  sourceRef: string;
+  bytes: Buffer;
+  fileName: string;
+  archive: NonNullable<Awaited<ReturnType<typeof readArchive>>>;
+  manifest: GraderManifest;
+  analysis: Analysis;
+  rubric: RubricAssignment | null;
+  writeupId: string | null;
+  lessonId: string | null;
+  /** How it was matched to its assignment, for the instructor's review. */
+  matchNotes: string[];
+};
+
+type CourseLesson = { id: string; title: string; type: string; sourceRef: string | null };
+type StoredAssignment = { id: string; title: string; lessonId: string | null };
+
+const GRADER_RANK: Record<string, number> = { autolab: 3, gradescope: 3, github_classroom: 3, rubric: 3, tests: 1, none: 0 };
+
+/** How good a grader a bundle is: a real grader format beats a test suite beats nothing; a solution isn't one. */
+function graderRank(format: string, role: string | undefined): number {
+  return (GRADER_RANK[format] ?? 0) + (role === "solution" ? -2 : role === "autograder" || role === "starter_and_autograder" ? 0.5 : 0);
+}
+
+const isStarter = (f: Found) => f.analysis.role === "starter_code" || f.analysis.role === "starter_and_autograder";
+const describe = (f: Found) => (f.rubric ? `"${f.rubric.key}" of ${f.bundle.context}` : f.bundle.context);
+const matchTexts = (f: Found) => [f.analysis.title, f.bundle.name, ...(f.rubric ? [f.rubric.name, f.rubric.key] : [])].filter(Boolean);
+
+async function courseTargets(courseId: string): Promise<{ lessons: CourseLesson[]; assignments: StoredAssignment[] }> {
+  const supabase = createServiceClient();
+  const { data: units } = await supabase.from("units").select("id").eq("course_id", courseId);
+  const unitIds = (units ?? []).map((u) => u.id as string);
+  const { data: lessons } = unitIds.length
+    ? await supabase.from("lessons").select("id, title, type, source_drive_file_id").in("unit_id", unitIds)
+    : { data: [] };
+  const { data: assignments } = await supabase.from("programming_assignments").select("id, title, lesson_id").eq("course_id", courseId);
+  return {
+    lessons: (lessons ?? []).map((l) => ({ id: l.id as string, title: (l.title as string) ?? "", type: l.type as string, sourceRef: (l.source_drive_file_id as string | null) ?? null })),
+    assignments: (assignments ?? []).map((a) => ({ id: a.id as string, title: (a.title as string) ?? "", lessonId: (a.lesson_id as string | null) ?? null })),
+  };
+}
+
+const AI_MATCH_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["matches"],
+  properties: {
+    matches: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["item", "candidate", "confidence"],
+        properties: {
+          item: { type: "number" },
+          candidate: { type: ["string", "null"] },
+          confidence: { type: "string", enum: ["high", "medium", "low"] },
+        },
+      },
+    },
+  },
+};
+
+/** Last resort for graders no handout or name placed: one AI call pairing each with an assignment lesson, or none. */
+async function matchWithAi(
+  ctx: ImportContext,
+  items: { index: number; found: Found }[],
+  candidates: { id: string; title: string }[]
+): Promise<Map<number, string>> {
+  const matched = new Map<number, string>();
+  if (items.length === 0 || candidates.length === 0) return matched;
+  const text = `These code bundles from "${ctx.course.title}" are graders or solutions that weren't matched to an assignment by handout or name. For each, pick the course item (lesson or stored assignment) it grades, or null when none clearly fits. Don't guess: "high" only when the bundle's own name, title or summary identifies that assignment.
+
+Bundles:
+${items.map(({ index, found }) => `${index}. "${found.analysis.title || found.bundle.name}" (${describe(found)}): ${found.analysis.summary}`).join("\n")}
+
+Course items (id: title):
+${candidates.slice(0, 400).map((c) => `${c.id}: ${c.title}`).join("\n")}`;
+  const result = await structuredCall<{ matches: { item: number; candidate: string | null; confidence: "high" | "medium" | "low" }[] }>({
+    label: "programming-match",
+    maxTokens: 4000,
+    timeoutMs: 2 * 60 * 1000,
+    schema: AI_MATCH_SCHEMA,
+    content: [{ type: "text", text }],
+  }).catch((error) => {
+    console.warn("programming: AI matching failed:", error);
+    return null;
+  });
+  const valid = new Set(candidates.map((c) => c.id));
+  for (const m of result?.matches ?? []) {
+    if (m.candidate && valid.has(m.candidate) && m.confidence !== "low" && items.some((i) => i.index === m.item)) matched.set(m.item, m.candidate);
+  }
+  return matched;
+}
+
 export async function importProgrammingAssignments(input: {
   ctx: ImportContext;
   courseId: string;
@@ -424,7 +621,7 @@ export async function importProgrammingAssignments(input: {
   stagedById: Map<string, StagedFile>;
   skipAi: boolean;
 }): Promise<ProgrammingImportResult> {
-  const result: ProgrammingImportResult = { stored: 0, skippedExisting: 0, notAssignments: 0, warnings: [] };
+  const result: ProgrammingImportResult = { stored: 0, attachedToExisting: 0, skippedExisting: 0, notAssignments: 0, warnings: [] };
   if (input.bundles.length === 0) return result;
 
   let existing: Set<string>;
@@ -445,6 +642,8 @@ export async function importProgrammingAssignments(input: {
   const writeupLessons = await lessonsForWriteups(input.courseId, [...new Set(fresh.flatMap((b) => b.writeupFileIds))]);
   const supabase = createServiceClient();
 
+  // 1. Read every bundle.
+  const found: Found[] = [];
   await mapWithConcurrencyLimit(fresh.slice(0, MAX_BUNDLES), BUNDLE_CONCURRENCY, async (bundle) => {
     try {
       const downloaded = await bundle.download();
@@ -462,6 +661,22 @@ export async function importProgrammingAssignments(input: {
         const entry = byPath.get(path);
         return entry && entry.size < 1024 * 1024 ? (await entry.read()).toString("utf-8") : null;
       });
+      const base = { bundle, bytes: downloaded.bytes, fileName: downloaded.fileName, archive, manifest, matchNotes: [] as string[] };
+
+      // A rubric grader grades several assignments: one per assignment config, each matched on its own.
+      if (manifest.format === "rubric") {
+        const usesModel = await callsAiModel(archive.entries);
+        for (const assignment of manifest.config.assignments ?? []) {
+          const sourceRef = `${bundle.id}#${assignment.key}`;
+          if (existing.has(sourceRef)) {
+            result.skippedExisting += 1;
+            continue;
+          }
+          // Each assignment gets its own notes array; spreading base alone would share one between them.
+          found.push({ ...base, matchNotes: [], sourceRef, analysis: rubricAnalysis(bundle, manifest, assignment, usesModel), rubric: assignment, writeupId: null, lessonId: null });
+        }
+        return;
+      }
 
       const analysis = input.skipAi
         ? guessWithoutAi(bundle, manifest)
@@ -474,86 +689,292 @@ export async function importProgrammingAssignments(input: {
         if (handoutLesson) await supabase.from("lessons").update({ type: "external" }).eq("id", handoutLesson).eq("type", "programming");
         return;
       }
-
       const writeupId = analysis.writeupFileId && bundle.writeupFileIds.includes(analysis.writeupFileId) ? analysis.writeupFileId : (bundle.writeupFileIds[0] ?? null);
       const lessonId = writeupId ? (writeupLessons.get(writeupId) ?? null) : null;
-      const submission: SubmissionSpec = {
-        files: analysis.submissionFiles.filter((f) => f.path.trim()),
-        acceptedExtensions: analysis.acceptedExtensions.map((e) => (e.startsWith(".") ? e : `.${e}`)),
-        maxBytes: DEFAULT_SUBMISSION_BYTES,
-        maxSubmissions: manifest.config.maxSubmissions ?? analysis.maxSubmissions ?? null,
-        isLinkSubmission: analysis.isLinkSubmission,
-      };
-      const runSpec = buildRunSpec(manifest, analysis, submission.files[0]?.path ?? null);
-      const reviewNotes = reviewNotesFor(manifest, analysis, runSpec, lessonId, submission);
-      const ready =
-        (manifest.format === "autolab" || manifest.format === "gradescope" || manifest.format === "github_classroom") &&
-        analysis.confidence === "high" &&
-        lessonId !== null &&
-        !runSpec.needsNetwork &&
-        !submission.isLinkSubmission;
-
-      const sha256 = createHash("sha256").update(downloaded.bytes).digest("hex");
-      const folder = `programming/${input.courseId}/${sha256.slice(0, 16)}`;
-      const archiveExt = archive.format === "zip" ? "zip" : downloaded.fileName.match(/\.(tar\.gz|tgz|tar)$/i)?.[1]?.toLowerCase() ?? "tar";
-      const graderPath = `${folder}/bundle.${archiveExt}`;
-      await upload(graderPath, downloaded.bytes, archive.format === "zip" ? "application/zip" : "application/x-tar");
-      const starter = await buildStarter(archive.entries, analysis, manifest);
-      const starterPath = starter ? `${folder}/starter.zip` : null;
-      if (starter && starterPath) await upload(starterPath, starter.bytes, "application/zip");
-
-      const details: AssignmentDetails = {
-        role: analysis.role,
-        summary: analysis.summary,
-        confidence: analysis.confidence,
-        foundAt: bundle.context,
-        commitSha: bundle.repo?.commitSha ?? null,
-      };
-      const scoreCategories = manifest.config.problems?.length ? manifest.config.problems : analysis.scoreCategories;
-      const { data: assignment, error } = await supabase
-        .from("programming_assignments")
-        .insert({
-          course_id: input.courseId,
-          lesson_id: lessonId,
-          title: analysis.title || bundle.name,
-          source_ref: bundle.id,
-          source_url: bundle.url,
-          writeup_source_ref: writeupId,
-          language: analysis.language,
-          submission,
-          points: manifest.points ?? analysis.points,
-          score_categories: scoreCategories,
-          starter_storage_path: starterPath,
-          starter_file_count: starter?.count ?? null,
-          status: ready ? "ready" : "needs_review",
-          review_notes: ready ? [] : reviewNotes,
-          details,
-        })
-        .select("id")
-        .single();
-      if (error || !assignment) throw new Error(error?.message ?? "insert failed");
-      const retypeProblem = lessonId && writeupId ? await makeProgrammingLesson(lessonId, writeupId) : null;
-      if (retypeProblem && !result.warnings.includes(retypeProblem)) result.warnings.push(retypeProblem);
-
-      const { error: artifactError } = await supabase.from("autograder_artifacts").insert({
-        assignment_id: assignment.id,
-        format: manifest.format,
-        storage_path: graderPath,
-        archive_format: archive.format,
-        sha256,
-        size_bytes: downloaded.bytes.length,
-        file_count: archive.entries.length,
-        grader_files: [...new Set([...manifest.graderFiles, ...analysis.hiddenPaths])],
-        test_files: manifest.testFiles,
-        solution_files: analysis.solutionPaths,
-        run_spec: runSpec,
-      });
-      if (artifactError) throw new Error(artifactError.message);
-      result.stored += 1;
-      console.log(`programming: stored "${analysis.title || bundle.name}" (${manifest.format}, ${ready ? "ready" : "needs review"})`);
+      found.push({ ...base, sourceRef: bundle.id, analysis, rubric: null, writeupId, lessonId });
     } catch (error) {
-      result.warnings.push(`Couldn't store the code "${bundle.name}": ${error instanceof Error ? error.message : error}`);
+      result.warnings.push(`Couldn't read the code "${bundle.name}": ${error instanceof Error ? error.message : error}`);
     }
   });
+  if (found.length === 0) return result;
+
+  // 2. Match bundles into assignments, across links and with what earlier imports stored.
+  const { lessons, assignments } = await courseTargets(input.courseId);
+  const lessonTitle = new Map(lessons.map((l) => [l.id, l.title]));
+  const assignmentById = new Map(assignments.map((a) => [a.id, a]));
+  const groups = new Groups();
+  found.forEach((f, i) => {
+    groups.find(`f:${i}`);
+    if (f.lessonId) groups.union(`f:${i}`, `l:${f.lessonId}`);
+  });
+  for (const a of assignments) if (a.lessonId) groups.union(`a:${a.id}`, `l:${a.lessonId}`);
+
+  const targetTitle = (id: string) =>
+    id.startsWith("l:") ? lessonTitle.get(id.slice(2)) : id.startsWith("a:") ? assignmentById.get(id.slice(2))?.title : found[Number(id.slice(2))]?.analysis.title;
+  const courseCandidates = [
+    ...lessons.filter((l) => l.type !== "quiz").map((l) => ({ id: `l:${l.id}`, texts: [l.title] })),
+    ...assignments.filter((a) => !a.lessonId).map((a) => ({ id: `a:${a.id}`, texts: [a.title] })),
+  ];
+  const unplaced: { index: number; found: Found }[] = [];
+  found.forEach((f, i) => {
+    if (f.lessonId) return;
+    const loose = found.flatMap((o, j) => (j !== i && !o.lessonId ? [{ id: `f:${j}`, texts: matchTexts(o) }] : []));
+    // The course's own lessons and stored assignments first; another unplaced bundle only when neither names it.
+    const hit = matchByName(matchTexts(f), courseCandidates) ?? matchByName(matchTexts(f), loose);
+    if (hit) {
+      groups.union(`f:${i}`, hit.id);
+      f.matchNotes.push(`${describe(f)} was matched to "${targetTitle(hit.id)}" by its name (${hit.key}).`);
+    } else if (f.analysis.role === "autograder" || f.analysis.role === "solution") {
+      unplaced.push({ index: i, found: f });
+    }
+  });
+  if (!input.skipAi && unplaced.length > 0) {
+    const aiCandidates = [
+      ...lessons.filter((l) => l.type !== "quiz").map((l) => ({ id: `l:${l.id}`, title: l.title })),
+      ...assignments.filter((a) => !a.lessonId).map((a) => ({ id: `a:${a.id}`, title: a.title })),
+    ];
+    for (const [index, candidate] of await matchWithAi(input.ctx, unplaced, aiCandidates)) {
+      groups.union(`f:${index}`, candidate);
+      found[index]!.matchNotes.push(`${describe(found[index]!)} was matched to "${targetTitle(candidate)}" by AI; check that it's the right assignment.`);
+    }
+  }
+
+  // 3. Store each group as one assignment.
+  const uploaded = new Map<string, { path: string; sha256: string }>();
+  const storeArchive = async (f: Found) => {
+    const sha256 = createHash("sha256").update(f.bytes).digest("hex");
+    const known = uploaded.get(sha256);
+    if (known) return known;
+    const ext = f.archive.format === "zip" ? "zip" : f.fileName.match(/\.(tar\.gz|tgz|tar)$/i)?.[1]?.toLowerCase() ?? "tar";
+    const stored = { path: `programming/${input.courseId}/${sha256.slice(0, 16)}/bundle.${ext}`, sha256 };
+    await upload(stored.path, f.bytes, f.archive.format === "zip" ? "application/zip" : "application/x-tar");
+    uploaded.set(sha256, stored);
+    return stored;
+  };
+  const artifactRow = async (f: Found, runSpec: RunSpec) => {
+    const stored = await storeArchive(f);
+    return {
+      format: f.manifest.format,
+      storage_path: stored.path,
+      archive_format: f.archive.format,
+      sha256: stored.sha256,
+      size_bytes: f.bytes.length,
+      file_count: f.archive.entries.length,
+      grader_files: [...new Set([...f.manifest.graderFiles, ...f.analysis.hiddenPaths])],
+      test_files: f.manifest.testFiles,
+      solution_files: f.analysis.solutionPaths,
+      run_spec: runSpec,
+    };
+  };
+  const storeStarter = async (f: Found) => {
+    const starter = await buildStarter(f.archive.entries, f.analysis, f.manifest);
+    if (!starter) return null;
+    const path = `programming/${input.courseId}/${(await storeArchive(f)).sha256.slice(0, 16)}/starter.zip`;
+    await upload(path, starter.bytes, "application/zip");
+    return { path, count: starter.count };
+  };
+  const submissionFor = (grader: Found, lead: Found): SubmissionSpec => {
+    // A rubric grader reads the student's repository; otherwise the starter says what students hand in.
+    const a = grader.manifest.format === "rubric" ? grader.analysis : lead.analysis;
+    return {
+      files: a.submissionFiles.filter((f) => f.path.trim()),
+      acceptedExtensions: a.acceptedExtensions.map((e) => (e.startsWith(".") ? e : `.${e}`)),
+      maxBytes: DEFAULT_SUBMISSION_BYTES,
+      maxSubmissions: grader.manifest.config.maxSubmissions ?? grader.analysis.maxSubmissions ?? lead.analysis.maxSubmissions ?? null,
+      isLinkSubmission: a.isLinkSubmission,
+    };
+  };
+
+  for (const members of groups.components((id) => id.startsWith("f:"))) {
+    const items = members.filter((m) => m.startsWith("f:")).map((m) => found[Number(m.slice(2))]!);
+    const label = items.map((f) => f.analysis.title || f.bundle.name).join(" + ");
+    try {
+      const lessonId = items.find((f) => f.lessonId)?.lessonId ?? members.find((m) => m.startsWith("l:"))?.slice(2) ?? null;
+      const assignmentId = members.find((m) => m.startsWith("a:"))?.slice(2) ?? null;
+      const grader = [...items].sort((x, y) => graderRank(y.manifest.format, y.analysis.role) - graderRank(x.manifest.format, x.analysis.role))[0]!;
+      const starterItem = items.filter(isStarter).sort((x, y) => Number(Boolean(y.lessonId)) - Number(Boolean(x.lessonId)))[0] ?? null;
+      const lead = starterItem ?? grader;
+      const writeupItem = items.find((f) => f.writeupId && f.lessonId === lessonId) ?? null;
+      const submission = submissionFor(grader, lead);
+      const embedded = await embeddedTestsFor(grader, submission);
+      const runSpec = buildRunSpec(grader.manifest, grader.analysis, submission.files[0]?.path ?? null, embedded);
+      const matchNotes = items.flatMap((f) => f.matchNotes);
+      const extraGraders = items.filter((f) => f !== grader && graderRank(f.manifest.format, f.analysis.role) >= 3);
+      const groupNotes = [
+        ...matchNotes,
+        ...extraGraders.map((f) => `Another grader was found in ${describe(f)}; ${describe(grader)} is the one stored.`),
+      ];
+      const reviewNotes = [...new Set([...reviewNotesFor(grader.manifest, grader.analysis, runSpec, lessonId, submission), ...(lead !== grader ? lead.analysis.reviewNotes : []), ...groupNotes])];
+      const ready =
+        (grader.manifest.format === "autolab" || grader.manifest.format === "gradescope" || grader.manifest.format === "github_classroom") &&
+        grader.analysis.confidence === "high" &&
+        lessonId !== null &&
+        !runSpec.needsNetwork &&
+        !submission.isLinkSubmission &&
+        groupNotes.length === 0;
+      const sourceRefs = items.map((f) => f.sourceRef);
+      const gradingNotes = [
+        ...(embedded && runSpec.helpers?.includes(TRUSTED_TEST_HELPER)
+          ? [
+              `The tests in ${embedded.path} run from the instructor's copy, so a student editing them changes nothing.`,
+              ...trustedTestCommands(embedded.path, embedded.source, grader.analysis.runSpec.commands, grader.analysis.scoreCategories).notes,
+            ]
+          : []),
+      ];
+      let scoreCategories = grader.manifest.config.problems?.length
+        ? grader.manifest.config.problems
+        : grader.analysis.scoreCategories.length
+          ? grader.analysis.scoreCategories
+          : lead.analysis.scoreCategories;
+      const missingData = await missingDataFor(grader);
+      if (missingData.length > 0) {
+        gradingNotes.push(
+          `The tests read ${missingData.join(", ")}, which ${missingData.length === 1 ? "isn't" : "aren't"} in the code that was imported, so the tests that use ${missingData.length === 1 ? "it" : "them"} fail for everyone. Add ${missingData.length === 1 ? "the file" : "the files"} to the grader before turning on grading.`
+        );
+      }
+      let points = grader.manifest.points ?? grader.analysis.points ?? lead.analysis.points;
+      // Learners are scored only on what's autograded; staff-graded parts are left out of the total.
+      const scoring = autogradedScoring({ resultFormat: runSpec.resultFormat, commands: runSpec.commands, categories: scoreCategories, points });
+      scoreCategories = scoring.categories;
+      points = scoring.points;
+      if (scoring.note) gradingNotes.push(scoring.note);
+      reviewNotes.push(...gradingNotes.filter((n) => !reviewNotes.includes(n)));
+      const role: AssignmentDetails["role"] =
+        starterItem && grader !== starterItem && graderRank(grader.manifest.format, grader.analysis.role) >= 1
+          ? "starter_and_autograder"
+          : (lead.analysis.role as AssignmentDetails["role"]);
+
+      if (!assignmentId) {
+        const starter = starterItem ? await storeStarter(starterItem) : null;
+        const details: AssignmentDetails = {
+          role,
+          summary: lead.analysis.summary,
+          confidence: items.some((f) => f.analysis.confidence === "low") ? "low" : items.some((f) => f.analysis.confidence === "medium") ? "medium" : "high",
+          foundAt: items.map(describe).join(" + "),
+          commitSha: lead.bundle.repo?.commitSha ?? null,
+          sourceRefs,
+          matchNotes,
+        };
+        const { data: assignment, error } = await supabase
+          .from("programming_assignments")
+          .insert({
+            course_id: input.courseId,
+            lesson_id: lessonId,
+            title: lead.analysis.title || (lessonId ? lessonTitle.get(lessonId) : null) || lead.bundle.name,
+            source_ref: lead.sourceRef,
+            source_url: lead.bundle.url,
+            writeup_source_ref: writeupItem?.writeupId ?? null,
+            language: lead.analysis.language ?? grader.analysis.language,
+            submission,
+            points,
+            score_categories: scoreCategories,
+            starter_storage_path: starter?.path ?? null,
+            starter_file_count: starter?.count ?? null,
+            status: ready ? "ready" : "needs_review",
+            review_notes: ready ? [] : reviewNotes,
+            details,
+          })
+          .select("id")
+          .single();
+        if (error || !assignment) throw new Error(error?.message ?? "insert failed");
+        const { error: artifactError } = await supabase.from("autograder_artifacts").insert({ assignment_id: assignment.id, ...(await artifactRow(grader, runSpec)) });
+        if (artifactError) {
+          // Don't leave an assignment without its grader: its source refs would make the next import skip it.
+          await supabase.from("programming_assignments").delete().eq("id", assignment.id);
+          throw new Error(formatProblem(artifactError.message));
+        }
+        result.stored += 1;
+        console.log(`programming: stored "${label}" (${grader.manifest.format}, ${ready ? "ready" : "needs review"})`);
+      } else {
+        // Add to what an earlier import stored: a missing starter, a better grader, the lesson.
+        const { data: row, error: loadError } = await supabase
+          .from("programming_assignments")
+          .select("id, source_ref, lesson_id, starter_storage_path, submission, points, score_categories, review_notes, details, autograder_artifacts(id, format)")
+          .eq("id", assignmentId)
+          .single();
+        if (loadError || !row) throw new Error(loadError?.message ?? "assignment not found");
+        const details = (row.details ?? {}) as AssignmentDetails;
+        const current = ((row.autograder_artifacts ?? []) as { id: string; format: string }[])[0] ?? null;
+        const update: Record<string, unknown> = {};
+        if (!row.lesson_id && lessonId) update.lesson_id = lessonId;
+        if (!row.starter_storage_path && starterItem) {
+          const starter = await storeStarter(starterItem);
+          if (starter) Object.assign(update, { starter_storage_path: starter.path, starter_file_count: starter.count });
+        }
+        const replaceGrader = !current || graderRank(grader.manifest.format, grader.analysis.role) > graderRank(current.format, details.role);
+        const notes = [...matchNotes];
+        if (replaceGrader) {
+          const artifact = await artifactRow(grader, runSpec);
+          const { error: artifactError } = current
+            ? await supabase.from("autograder_artifacts").update(artifact).eq("id", current.id)
+            : await supabase.from("autograder_artifacts").insert({ assignment_id: assignmentId, ...artifact });
+          if (artifactError) throw new Error(formatProblem(artifactError.message));
+          const kept = row.submission as SubmissionSpec;
+          Object.assign(update, {
+            points: points ?? row.points,
+            score_categories: scoreCategories.length ? scoreCategories : row.score_categories,
+            submission: grader.manifest.format === "rubric" ? { ...kept, isLinkSubmission: true } : kept,
+            status: "needs_review",
+          });
+          notes.push(`The grader from ${describe(grader)} was added by a later import.`);
+        } else if (graderRank(grader.manifest.format, grader.analysis.role) >= 3) {
+          notes.push(`Another grader was found in ${describe(grader)}; the one already stored was kept.`);
+        }
+        const reviewed = [...new Set([...((row.review_notes as string[] | null) ?? []), ...(replaceGrader ? reviewNotes : []), ...notes])];
+        Object.assign(update, {
+          review_notes: reviewed,
+          details: {
+            ...details,
+            role: replaceGrader && row.starter_storage_path ? "starter_and_autograder" : details.role,
+            sourceRefs: [...new Set([...(details.sourceRefs ?? [row.source_ref as string]), ...sourceRefs])],
+            matchNotes: [...new Set([...(details.matchNotes ?? []), ...notes])],
+          } satisfies AssignmentDetails,
+        });
+        const { error } = await supabase.from("programming_assignments").update(update).eq("id", assignmentId);
+        if (error) throw new Error(error.message);
+        result.attachedToExisting = (result.attachedToExisting ?? 0) + items.length;
+        console.log(`programming: added "${label}" to a stored assignment${replaceGrader ? " (new grader)" : ""}`);
+      }
+      // The lesson becomes the assignment's programming lesson (handout + submission box; links are fine).
+      if (lessonId) {
+        const retypeProblem = await makeProgrammingLesson(lessonId, writeupItem?.writeupId ?? null);
+        if (retypeProblem && !result.warnings.includes(retypeProblem)) result.warnings.push(retypeProblem);
+      }
+    } catch (error) {
+      result.warnings.push(`Couldn't store the code "${label}": ${error instanceof Error ? error.message : error}`);
+    }
+  }
   return result;
+}
+
+/**
+ * The instructor's version of the file students submit, when that file holds
+ * its own tests (15-110 style), so grading can run the tests from it.
+ */
+async function embeddedTestsFor(grader: Found, submission: SubmissionSpec): Promise<{ path: string; source: string } | null> {
+  if (grader.manifest.format !== "tests") return null;
+  const submitted = new Set(submission.files.map((f) => f.path.replace(/^.*\//, "")));
+  const entry = grader.archive.entries.find(
+    (e) => grader.manifest.testFiles.includes(e.path) && e.path.endsWith(".py") && submitted.has(e.path.replace(/^.*\//, ""))
+  );
+  if (!entry || entry.size > 1024 * 1024) return null;
+  return { path: entry.path, source: (await entry.read()).toString("utf-8") };
+}
+
+/** Data files a "tests" grader's tests read but its bundle doesn't include. */
+async function missingDataFor(grader: Found): Promise<string[]> {
+  if (grader.manifest.format !== "tests") return [];
+  const sources = await Promise.all(
+    grader.archive.entries
+      .filter((e) => grader.manifest.testFiles.includes(e.path) && e.size < 1024 * 1024)
+      .map(async (e) => ({ path: e.path, text: (await e.read()).toString("utf-8") }))
+  );
+  return missingDataFiles(sources, grader.archive.entries.map((e) => e.path));
+}
+
+/** A clearer message when the database predates the rubric grader format. */
+function formatProblem(message: string): string {
+  return /autograder_artifacts_format_check/.test(message)
+    ? "Rubric graders need the database update in supabase/migrations/add-rubric-grader-format.sql; run it and import again."
+    : message;
 }

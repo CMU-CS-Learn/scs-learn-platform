@@ -9,6 +9,10 @@ export function programmingSummary(programming: ImportResult["programming"]): st
       `Stored ${programming.stored} programming assignment${programming.stored === 1 ? "" : "s"} (starter code, grader files and grading setup) privately for autograding. Students don't see these yet.`
     );
   }
+  const attached = programming.attachedToExisting ?? 0;
+  if (attached > 0) {
+    parts.push(`Added ${attached} grader or starter bundle${attached === 1 ? "" : "s"} to assignments the course already had (matched by handout or name - check the Grading tab).`);
+  }
   if (programming.notAssignments > 0) {
     parts.push(`${programming.notAssignments} linked code repositor${programming.notAssignments === 1 ? "y was" : "ies were"} libraries or tools, not assignments, and were skipped.`);
   }

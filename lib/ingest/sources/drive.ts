@@ -21,6 +21,23 @@ const FOLDER_MIME_TYPE = "application/vnd.google-apps.folder";
 /** A code folder past this many files is skipped with a warning (it's probably a whole dataset). */
 const MAX_FOLDER_BUNDLE_FILES = 500;
 
+/**
+ * Folders never worth reading: git internals and installed dependencies (a
+ * grader repo copied into Drive brings its .git along). Same list as GitHub's.
+ */
+const SKIPPED_FOLDERS = new Set(["node_modules", "vendor", "dist", "build", "__pycache__", "venv", ".venv", "site-packages", ".git"]);
+const isSkippedFolder = (name: string) => SKIPPED_FOLDERS.has(name);
+/** Dot-folders (.github/...) can hold graders but never course documents. */
+const inDotFolder = (file: SourceFile) => [...file.folderPath, file.name].some((segment) => segment.startsWith("."));
+/**
+ * Files that mark a folder as staff-only grader code: a Gradescope autograder
+ * or a rubric grader's per-assignment config. (Not Autolab: an assessment
+ * folder often keeps the student handout beside autograde-Makefile.)
+ */
+const GRADER_MARKER = /(^|\/)run_autograder$|(^|\/)assignments\/[^/]+\/config\.ya?ml$/i;
+/** Notes for coding agents and tooling, not course documents. */
+const TOOLING_DOC = /^(claude|agents|contributing|changelog|license|code_of_conduct|security)(\.md)?$/i;
+
 /** Files that read as course content; everything else in a code folder is only code. */
 function isLessonDocument(file: SourceFile): boolean {
   if (file.mimeType.startsWith("application/vnd.google-apps.") || file.mimeType.startsWith("video/")) return true;
@@ -92,7 +109,7 @@ async function listFilesRecursive(
 
   const nested = await Promise.all(
     children
-      .filter((c) => c.mimeType === FOLDER_MIME_TYPE)
+      .filter((c) => c.mimeType === FOLDER_MIME_TYPE && !isSkippedFolder(c.name))
       .map((folder) =>
         listFilesRecursive(drive, folder.id, resourceKeyHeader, [...folderPath, folder.name], depth + 1)
       )
@@ -110,7 +127,7 @@ export async function readDriveFolder(
   resourceKeyHeader: string | undefined
 ): Promise<DriveFolderTree> {
   const rootChildren = await listChildren(drive, rootFolderId, resourceKeyHeader);
-  const subfolders = rootChildren.filter((c) => c.mimeType === FOLDER_MIME_TYPE);
+  const subfolders = rootChildren.filter((c) => c.mimeType === FOLDER_MIME_TYPE && !isSkippedFolder(c.name));
 
   if (subfolders.length === 0) {
     const looseFiles = rootChildren.filter((c) => c.mimeType !== FOLDER_MIME_TYPE);
@@ -182,6 +199,11 @@ export async function openDriveSource(folderUrl: string): Promise<Source> {
       const codeFolders = new Set(nonArchives.filter((f) => CODE_FILE.test(relativePath(f))).map((f) => assignmentFolder(relativePath(f))));
       const bundleRoots = codeFolders.has("") ? [""] : [...codeFolders];
       const inCodeFolder = (f: SourceFile, dir: string) => !dir || relativePath(f).startsWith(`${dir}/`);
+      const topOfCodeFolder = (f: SourceFile, dir: string) => relativePath(f).slice(dir ? dir.length + 1 : 0).split("/").length === 1;
+      const isDocument = (f: SourceFile) => isLessonDocument(f) && !inDotFolder(f) && !TOOLING_DOC.test(f.name);
+      // A grader is staff-only: none of its documents (even a top-level README) are lessons.
+      const isGraderFolder = (dir: string) =>
+        nonArchives.some((f) => inCodeFolder(f, dir) && GRADER_MARKER.test(relativePath(f).slice(dir ? dir.length + 1 : 0)));
       const folderBundles: CodeBundle[] = [];
       for (const dir of bundleRoots) {
         const inFolder = nonArchives.filter((f) => inCodeFolder(f, dir));
@@ -191,7 +213,7 @@ export async function openDriveSource(folderUrl: string): Promise<Source> {
           continue;
         }
         const writeups = nonArchives
-          .filter((f) => isLessonDocument(f) && (inCodeFolder(f, dir) || (Boolean(dir) && relativePath(f).replace(/\.[^./]+$/, "").toLowerCase() === dir.toLowerCase())))
+          .filter((f) => !isGraderFolder(dir) && isDocument(f) && ((inCodeFolder(f, dir) && topOfCodeFolder(f, dir)) || (Boolean(dir) && relativePath(f).replace(/\.[^./]+$/, "").toLowerCase() === dir.toLowerCase())))
           .sort((a, b) => Number(!/^readme/i.test(a.name)) - Number(!/^readme/i.test(b.name)))
           .map((f) => f.id);
         // Google Docs/Slides have no original bytes; they're writeups, not code.
@@ -214,8 +236,16 @@ export async function openDriveSource(folderUrl: string): Promise<Source> {
           },
         });
       }
-      // Code files aren't lessons; documents in a code folder still are (and are its writeup).
-      const files = nonArchives.filter((f) => isLessonDocument(f) || !bundleRoots.some((dir) => inCodeFolder(f, dir)));
+      // Code files aren't lessons. Documents at the top of a code folder still are
+      // (a handout next to its starter code); ones deeper inside it (src/README.md,
+      // a grader's rubric template), in dot-folders or written for tooling are part
+      // of the code.
+      const files = nonArchives.filter((f) => {
+        if (inDotFolder(f) || TOOLING_DOC.test(f.name)) return false;
+        const codeDir = bundleRoots.find((dir) => inCodeFolder(f, dir));
+        if (codeDir === undefined) return true;
+        return isDocument(f) && topOfCodeFolder(f, codeDir) && !isGraderFolder(codeDir);
+      });
 
       const code: CodeBundle[] = all.filter(isArchive).map((archive) => ({
         id: archive.id,

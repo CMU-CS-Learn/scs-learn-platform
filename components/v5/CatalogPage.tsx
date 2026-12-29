@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import Header from "./Header";
 import Footer from "./Footer";
 import { ArrowRight, MoreCoursesBand } from "./ui";
-import { COLOR_IMG, COURSES, COURSE_PAGES } from "./data";
+import { COLOR_IMG, COURSES, COURSE_PAGES, DEFAULT_COVER } from "./data";
 
 type C = (typeof COURSES)[number];
 
@@ -22,19 +22,12 @@ const avail = (c: C) => (c.now ? "Available now" : "Premiering soon");
 const progLabel = (c: C) => `${c.academic} level`;
 
 function Cover({ c }: { c: C }) {
-  const color = COLOR_IMG[c.num];
-  if (!c.img) {
-    return (
-      <div className="gph" role="img" aria-label={`${c.num} ${c.title}, ${c.teacher}`}>
-        <span className="gph-num">{c.num}</span>
-        <span className="gph-title">{c.title}</span>
-        <span className="gph-by">{c.teacher}</span>
-      </div>
-    );
-  }
+  // No cover of its own: CMU's tartan wave, with the course printed on it.
+  const src = c.img || DEFAULT_COVER.src;
+  const color = c.img ? COLOR_IMG[c.num] : DEFAULT_COVER.hover;
   return (
     <div className="gimgw">
-      <img className="gcover" src={c.img} alt={`${c.num} ${c.title}, ${c.teacher}`} />
+      <img className="gcover" src={src} alt={`${c.num} ${c.title}, ${c.teacher}`} />
       {color && (
         <>
           <img className="gcolor" src={color} alt="" />

@@ -47,6 +47,12 @@ function looksClientRendered(html: string): boolean {
   return text < 200 && scripts > 0;
 }
 
+/** A same-kind web page (no extension, or .html/.php…), not a file. */
+function isPageLink(href: string): boolean {
+  const lastSegment = new URL(href).pathname.split("/").pop() ?? "";
+  return !lastSegment.includes(".") || PAGE_EXTENSIONS.test(lastSegment);
+}
+
 export function openWebSource(startUrl: string): Source {
   const maxPages = limit("INGEST_MAX_WEB_PAGES", 60);
   const maxDepth = limit("INGEST_MAX_WEB_DEPTH", 2);
@@ -126,8 +132,13 @@ export function openWebSource(startUrl: string): Source {
             async (format) => (format === "original" ? pageBytes : null)
           );
 
-          for (const link of extractPageLinks(html, page.url.href)) {
-            if (collector.add(link, [title], id) !== "page") continue;
+          // Content links can be files or pages; menu links are only followed as pages
+          // (a front page may link its schedule and assignments only from the navbar).
+          const contentLinks = extractPageLinks(html, page.url.href);
+          const seen = new Set(contentLinks.map((l) => l.href));
+          const menuLinks = extractPageLinks(html, page.url.href, { includeNavigation: true }).filter((l) => !seen.has(l.href));
+          for (const link of [...contentLinks, ...menuLinks]) {
+            if (seen.has(link.href) ? collector.add(link, [title], id) !== "page" : !isPageLink(link.href)) continue;
             const url = new URL(link.href);
             const lastSegment = url.pathname.split("/").pop() ?? "";
             const looksLikePage = !lastSegment.includes(".") || PAGE_EXTENSIONS.test(lastSegment);

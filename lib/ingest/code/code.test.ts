@@ -161,3 +161,55 @@ describe("pairHandout", () => {
     assert.equal(pairHandout("grader.py", files), null);
   });
 });
+
+describe("rubric graders", () => {
+  const config = (name: string, key: string, total: number) => `name: "${name}"
+short_name: "${key}"
+
+checks:
+  - id: "submission_format"
+    points: 10
+    enabled: true
+    description: "Valid GitHub commit URL"
+  - id: "skipped_check"
+    points: 5
+    enabled: false
+  - id: "data_collection"
+    points: 20
+    enabled: true
+
+total_points: ${total}
+`;
+  const files: Record<string, string> = {
+    "pyproject.toml": "[tool.poetry]",
+    "autograder/__main__.py": "from .main import main",
+    "autograder/main.py": "def main(): ...",
+    "assignments/i2/config.yaml": config("Individual Assignment 2: Recommendations", "i2", 100),
+    "assignments/i2/checks/i2_checks.py": "def check(): ...",
+    "assignments/i10/config.yaml": config("Individual Assignment 10", "i10", 30),
+    "assignments/i10/checks/c.py": "",
+    "tests/test_i2_smoke.py": "def test_smoke(): ...",
+    ".git/config": "[core]",
+  };
+
+  it("reads one assignment per config, with its enabled checks and points", async () => {
+    const manifest = await detectGrader(list(files), read(files));
+    assert.equal(manifest.format, "rubric");
+    assert.equal(manifest.config.entrypoint, "python -m autograder");
+    assert.deepEqual(manifest.config.assignments?.map((a) => a.key), ["i2", "i10"]);
+    const i2 = manifest.config.assignments![0]!;
+    assert.equal(i2.name, "Individual Assignment 2: Recommendations");
+    assert.equal(i2.dir, "assignments/i2");
+    assert.equal(i2.totalPoints, 100);
+    assert.deepEqual(i2.problems, [
+      { name: "submission_format", maxScore: 10 },
+      { name: "data_collection", maxScore: 20 },
+    ]);
+  });
+
+  it("does not treat the grader's own unit tests or .git as the assignment's tests", async () => {
+    const manifest = await detectGrader(list(files), read(files));
+    assert.deepEqual(manifest.testFiles, []);
+    assert.ok(!manifest.graderFiles.some((p) => p.startsWith(".git/") || p.startsWith("tests/")));
+  });
+});

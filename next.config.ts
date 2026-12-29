@@ -32,6 +32,11 @@ const PREVIEW_CRAWLERS =
   ".*(LinkedInBot|facebookexternalhit|Facebot|Twitterbot|Slackbot|Discordbot|WhatsApp|TelegramBot|Pinterest|redditbot|Embedly).*";
 
 const nextConfig: NextConfig = {
+  experimental: {
+    // Programming test runs upload a submission through a server action; the
+    // default 1MB cap is below an assignment's 20MB limit (plus multipart overhead).
+    serverActions: { bodySizeLimit: "21mb" },
+  },
   turbopack: {
     root: path.resolve(__dirname),
   },

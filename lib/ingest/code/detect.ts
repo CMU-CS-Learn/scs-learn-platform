@@ -1,8 +1,10 @@
 // Step A1 of the ingestion design: recognize a grader by its files, with no
 // AI. Autolab exports carry autograde-Makefile / autograde.tar and a config;
 // Gradescope autograders carry run_autograder and setup.sh; GitHub Classroom
-// carries .github/classroom/autograding.json. Anything else with a test suite
-// is "tests" - gradable later, but no ready-made grader.
+// carries .github/classroom/autograding.json; a rubric grader carries one
+// assignments/<id>/config.yaml (with its checks and points) per assignment it
+// grades. Anything else with a test suite is "tests" - gradable later, but no
+// ready-made grader.
 
 import type { GraderFormat } from "../../programming/types.ts";
 
@@ -25,6 +27,10 @@ export type GraderManifest = {
     maxSubmissions?: number;
     /** GitHub Classroom: the tests it runs. */
     tests?: { name: string; run: string; points: number | null }[];
+    /** Rubric grader: each assignment it grades, read from assignments/<id>/config.yaml. */
+    assignments?: RubricAssignment[];
+    /** Rubric grader: the command that runs it, when its package entry point is found. */
+    entrypoint?: string;
   };
   /** Sum of the problems' points, when the config states them. */
   points: number | null;
@@ -32,6 +38,20 @@ export type GraderManifest = {
   languages: Record<string, number>;
   fileCount: number;
   totalBytes: number;
+};
+
+/** One assignment a rubric grader grades. */
+export type RubricAssignment = {
+  /** Its id in the grader, e.g. "i4" (also the folder name under assignments/). */
+  key: string;
+  /** e.g. "Individual Assignment 4: Agent Security and Safety". */
+  name: string;
+  /** The assignment's folder in the bundle, e.g. "assignments/i4". */
+  dir: string;
+  /** Enabled checks with their points. */
+  problems: { name: string; maxScore: number | null }[];
+  /** The assignment's total; can exceed the checks' sum when part is graded by hand. */
+  totalPoints: number | null;
 };
 
 const TEST_FILE =
@@ -84,6 +104,25 @@ export function parseAutolabYaml(yaml: string): GraderManifest["config"] {
     handinFile: yamlValue(yaml, "handin_filename"),
     maxSubmissions: maxSubmissions && Number(maxSubmissions) > 0 ? Number(maxSubmissions) : undefined,
   };
+}
+
+/**
+ * One assignment config of a rubric grader (name, short_name, checks with id /
+ * points / enabled / description, total_points). Not a general YAML parser.
+ */
+export function parseRubricConfig(yaml: string, dir: string): RubricAssignment | null {
+  const key = yamlValue(yaml, "short_name") ?? dir.split("/").pop() ?? "";
+  const section = yaml.match(/^checks\s*:\s*\n([\s\S]*?)(?=^\S|$(?![\s\S]))/m)?.[1];
+  if (!key || section === undefined) return null;
+  const problems: RubricAssignment["problems"] = [];
+  for (const item of section.split(/^\s*-\s+/m).slice(1)) {
+    const id = item.match(/^\s*id\s*:\s*["']?([^"'\n]+?)["']?\s*$/m)?.[1];
+    if (!id || /enabled\s*:\s*false/i.test(item)) continue;
+    const points = item.match(/points\s*:\s*([\d.]+)/)?.[1];
+    problems.push({ name: id, maxScore: points ? Number(points) : null });
+  }
+  const total = yamlValue(yaml, "total_points");
+  return { key, name: yamlValue(yaml, "name") ?? key, dir, problems, totalPoints: total ? Number(total) : null };
 }
 
 /** GitHub Classroom's autograding.json: the tests and their points. */
@@ -150,6 +189,32 @@ export async function detectGrader(
     const dir = runAutograder.replace(/[^/]*$/, "");
     const graderFiles = paths.filter((p) => p.startsWith(dir) && ["run_autograder", "setup.sh", "requirements.txt"].includes(basename(p)));
     return { ...base, format: "gradescope", graderFiles, config: {}, points: null };
+  }
+
+  // Rubric grader: assignments/<id>/config.yaml beside check code, one per graded assignment.
+  const rubricConfigs = paths.filter((p) => /(^|\/)assignments\/[^/]+\/config\.ya?ml$/i.test(p));
+  if (rubricConfigs.length > 0 && rubricConfigs.some((c) => paths.some((p) => p.startsWith(c.replace(/config\.ya?ml$/i, "")) && /\.py$|\.ts$|\.js$/.test(p)))) {
+    const assignments: RubricAssignment[] = [];
+    for (const configPath of rubricConfigs) {
+      const text = await read(configPath);
+      const parsed = text ? parseRubricConfig(text, configPath.replace(/\/config\.ya?ml$/i, "")) : null;
+      if (parsed) assignments.push(parsed);
+    }
+    if (assignments.length > 0) {
+      // A Python package with __main__.py at the top is run as `python -m <package>`.
+      const mainModule = paths.find((p) => /^[^/]+\/__main__\.py$/.test(p));
+      const entrypoint = mainModule ? `python -m ${mainModule.split("/")[0]}` : undefined;
+      const graderFiles = paths.filter((p) => !testFiles.includes(p) && !/(^|\/)\./.test(p));
+      return {
+        ...base,
+        // The grader project's own unit tests don't grade students; they aren't the assignment's tests.
+        testFiles: [],
+        format: "rubric",
+        graderFiles,
+        config: { assignments: assignments.sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true })), entrypoint },
+        points: null,
+      };
+    }
   }
 
   const classroom = paths.find((p) => p.endsWith(".github/classroom/autograding.json"));

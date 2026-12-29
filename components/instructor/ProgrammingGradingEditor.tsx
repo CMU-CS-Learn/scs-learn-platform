@@ -20,6 +20,7 @@ const GRADER_LABELS: Record<string, string> = {
   autolab: "Autolab grader",
   gradescope: "Gradescope autograder",
   github_classroom: "GitHub Classroom tests",
+  rubric: "Rubric grader (drafts for staff review)",
   tests: "Test files only (no grader)",
   none: "No grader or tests",
 };
@@ -36,6 +37,7 @@ const RESULT_LABELS: Record<ResultFormat, string> = {
   test_summary: "One test run; score from its pass/fail summary",
   autolab_scores_line: "Autolab scores line",
   gradescope_results_json: "Gradescope results.json",
+  rubric_report: "Rubric report (draft for staff review)",
 };
 
 const inputClass = "border border-gray-300 px-2 py-1 text-sm bg-white outline-none focus:border-primary/60";

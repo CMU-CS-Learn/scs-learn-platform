@@ -18,7 +18,7 @@ const ROWS: [string, string, string, string, Course["academic"], string, string,
   ["07-280", "AI and Machine Learning I", "School of Computer Science", "Nihar Shah", "Undergraduate", "Intermediate", "AI and machine learning", "Programming, probability and statistics", 26, false, "Jan 2027", "", "How machines learn from data: supervised learning, neural networks and the math behind them, with hands-on Python labs."],
   ["10-605", "Machine Learning with Large Datasets", "Machine Learning Department", "William Cohen", "Master’s", "Expert", "AI and machine learning", "Programming, machine learning", 28, true, "", "/v5/cov-10605.jpg", "Scale learning algorithms to data that does not fit on one machine, using MapReduce, Spark and parameter servers."],
   ["11-768", "AI Agents", "Language Technologies Institute", "Daniel Fried and Graham Neubig", "PhD", "Expert", "AI and machine learning", "Programming, machine learning", 24, true, "", "", "Build language-model agents that plan, use tools and write code, and learn to evaluate them honestly."],
-  ["11-777", "Multimodal Machine Learning", "Language Technologies Institute", "Louis-Philippe Morency", "PhD", "Expert", "AI and machine learning", "Machine learning, probability and statistics", 26, false, "Jan 2027", "", "Models that combine language, vision and sound: representation, alignment, fusion and the open research problems."],
+  ["11-777", "Multimodal Machine Learning", "Language Technologies Institute", "Louis-Philippe Morency", "PhD", "Expert", "AI and machine learning", "Machine learning, probability and statistics", 26, false, "Jan 2027", "/v5/card-11777-bw.jpg", "Models that combine language, vision and sound: representation, alignment, fusion and the open research problems."],
   ["15-110", "Principles of Computing", "Computer Science Department", "Franceska Xhakaj", "Undergraduate", "Beginner", "Programming basics", "No experience needed", 30, true, "", "/v5/card-15110-bw.jpg", "A first course in programming and computational thinking in Python."],
   ["15-259", "Probability and Computing", "Computer Science Department", "Mor Harchol-Balter, Weina Wang and Feras Saad", "Undergraduate", "Intermediate", "Math for computer science", "Programming, discrete math", 28, false, "Apr 2027", "", "Probability as computer scientists use it: randomized algorithms, Markov chains and the analysis of real systems."],
   ["15-442", "Machine Learning Systems", "Computer Science Department", "Tianqi Chen and Zhihao Jia", "Undergraduate", "Intermediate", "AI and machine learning", "Programming, machine learning", 26, true, "", "", "How deep learning frameworks, compilers and GPU runtimes work, and how to make models train and serve faster."],
@@ -29,7 +29,7 @@ const ROWS: [string, string, string, string, Course["academic"], string, string,
   ["17-635", "Software Architectures", "Software and Societal Systems", "Swarnalatha Ashok and Scott Pavetti", "Master’s", "Expert", "Software engineering", "Software engineering", 24, true, "", "/v5/cov-17635.jpg", "Reason about system structure and quality attributes, and document architectures that teams can follow."],
   ["17-643", "Quality Management", "Software and Societal Systems", "Jeffrey Gennari and Christopher Timperley", "Master’s", "Expert", "Software engineering", "Software engineering", 14, true, "", "/v5/cov-17643.jpg", "Plan and measure software quality with reviews, testing strategy, static analysis and process improvement."],
   ["17-331", "Information Security, Privacy and Policy in the Age of AI", "Software and Societal Systems", "Norman Sadeh and Hana Habib", "Undergraduate", "Intermediate", "Security and privacy", "Programming", 0, false, "Jan 2027", "", "How AI changes security and privacy: threats, defenses, data protection and the policies that govern them."],
-  ["17-445", "Machine Learning in Production", "Software and Societal Systems", "Christian Kästner and Bogdan Vasilescu", "Undergraduate", "Expert", "AI and machine learning", "Programming, machine learning", 26, true, "", "", "Turn a model into a product: deployment, monitoring, data quality, fairness and the teams that keep ML systems running."],
+  ["17-445", "Machine Learning in Production", "Software and Societal Systems", "Christian Kästner and Bogdan Vasilescu", "Undergraduate", "Expert", "AI and machine learning", "Programming, machine learning", 26, true, "", "/v5/card-17445-bw.jpg", "Turn a model into a product: deployment, monitoring, data quality, fairness and the teams that keep ML systems running."],
 ];
 
 const INTRO: Record<string, string> = {
@@ -41,7 +41,30 @@ const INTRO: Record<string, string> = {
 };
 
 /** Hover image (color) for cards that have one. */
-export const COLOR_IMG: Record<string, string> = { "15-110": "/v5/card-15110-color.jpg" };
+// Portraits for 11-777 and 17-445 are the instructors' YouTube channel avatars (public/landing/channels/SOURCES.md).
+export const COLOR_IMG: Record<string, string> = {
+  "15-110": "/v5/card-15110-color.jpg",
+  "11-777": "/v5/card-11777-color.jpg",
+  "17-445": "/v5/card-17445-color.jpg",
+};
+
+/** Cover for a course without its own: CMU's tartan wave (public/landing/textures), red on hover. */
+export const DEFAULT_COVER = { src: "/v5/card-default-bw.jpg", hover: "/v5/card-default-color.jpg" };
+
+/**
+ * A course's cover for cards outside the catalog (My learning). `hasText` when the
+ * course number and title are part of the picture (the designed cov-*.jpg covers),
+ * so the card shouldn't print them again. Matches by course number, else by title.
+ */
+export function courseCover(code: string, title?: string): { src: string; hover?: string; hasText: boolean } {
+  const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const c = COURSES.find((x) => x.num === code) ?? (title ? COURSES.find((x) => norm(x.title) === norm(title)) : undefined);
+  if (c?.img) {
+    const hover = COLOR_IMG[c.num];
+    return { src: c.img, hover, hasText: !hover };
+  }
+  return { ...DEFAULT_COVER, hasText: false };
+}
 
 /** Courses with a detail page on the site so far. */
 export const COURSE_PAGES: Record<string, string> = { "15-110": "/courses/15-110" };

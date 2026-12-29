@@ -2,7 +2,10 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { readArchive, zipFiles } from "@/lib/ingest/code/archive";
+import { TRUSTED_TEST_HELPER } from "@/lib/ingest/code/embedded-tests";
 import { requireCourseInstructor } from "@/lib/instructor/data/current-instructor";
+import { courseEngineName, defaultEngineName, ENGINE_OPTIONS, type EngineName } from "@/lib/programming/engines";
+import { gradeOnce, type TestRunResult } from "@/lib/programming/grade-once";
 import { downloadGraderArchive, getGraderArchiveUrl, getStarterDownloadUrl } from "@/lib/programming/load";
 import { STUDENT_VISIBLE_COLUMNS, toStudentView } from "@/lib/programming/student-view";
 import type { GraderFormat, ResultFormat, RunSpec, SubmissionSpec } from "@/lib/programming/types";
@@ -48,7 +51,7 @@ async function assignmentRowForLesson(courseCode: string, lessonId: string) {
   if (code !== courseCode) return null;
   const { data } = await supabase
     .from("programming_assignments")
-    .select(`${STUDENT_VISIBLE_COLUMNS}, course_id, status, review_notes, source_url, autograder_artifacts(${ARTIFACT_COLUMNS})`)
+    .select(`${STUDENT_VISIBLE_COLUMNS}, course_id, review_notes, source_url, autograder_artifacts(${ARTIFACT_COLUMNS})`)
     .eq("lesson_id", lessonId)
     .maybeSingle();
   return data;
@@ -90,6 +93,67 @@ export async function getStarterFilesLinkForEditor(courseCode: string, lessonId:
   const url = row ? await getStarterDownloadUrl(row.id as string) : null;
   if (!url) throw new Error("This assignment has no starter files.");
   return url;
+}
+
+// ---------------------------------------------------------------------------
+// Test runs
+
+export type { TestRunResult } from "@/lib/programming/grade-once";
+
+/** An instructor's one-off test run of an assignment's grading. Saves nothing. */
+export async function testRunForEditor(courseCode: string, lessonId: string, formData: FormData): Promise<TestRunResult> {
+  try {
+    const row = await assignmentRowForLesson(courseCode, lessonId);
+    if (!row) return { ok: false, error: "This lesson has no programming assignment." };
+    return await gradeOnce(row.id as string, formData);
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "The test run failed." };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Grading engine (per course)
+
+export type GradingEngineChoice = {
+  /** The course's choice, or null for the server default. */
+  selected: EngineName | null;
+  /** What grading actually uses now. */
+  effective: EngineName;
+  serverDefault: EngineName;
+  options: typeof ENGINE_OPTIONS;
+  /** False until supabase/migrations/add-course-grading-engine.sql has run. */
+  canSave: boolean;
+};
+
+async function courseIdForCode(courseCode: string): Promise<string> {
+  await requireCourseInstructor(courseCode);
+  const { data } = await createServiceClient().from("courses").select("id").eq("code", courseCode).maybeSingle();
+  if (!data) throw new Error(`Course ${courseCode} not found.`);
+  return data.id as string;
+}
+
+/** Which engine grades this course's programming assignments, for the Submit tab's switch. */
+export async function getGradingEngineForEditor(courseCode: string): Promise<GradingEngineChoice> {
+  const courseId = await courseIdForCode(courseCode);
+  const { error } = await createServiceClient().from("courses").select("grading_engine").eq("id", courseId).maybeSingle();
+  const selected = error ? null : await courseEngineName(courseId);
+  const serverDefault = defaultEngineName();
+  return { selected, effective: selected ?? serverDefault, serverDefault, options: ENGINE_OPTIONS, canSave: !error };
+}
+
+/** Switch the course's grading engine (null: back to the server default). */
+export async function setGradingEngineForEditor(courseCode: string, engine: EngineName | null): Promise<GradingEngineChoice> {
+  const courseId = await courseIdForCode(courseCode);
+  const option = ENGINE_OPTIONS.find((o) => o.name === engine);
+  if (engine !== null && !option) throw new Error("Unknown grading engine.");
+  if (option && !option.available) throw new Error(`${option.label} isn't available yet.`);
+  const { error } = await createServiceClient().from("courses").update({ grading_engine: engine }).eq("id", courseId);
+  if (error) {
+    throw new Error(
+      /grading_engine/.test(error.message) ? "Run supabase/migrations/add-course-grading-engine.sql to save the grading engine." : error.message
+    );
+  }
+  return getGradingEngineForEditor(courseCode);
 }
 
 // ---------------------------------------------------------------------------
@@ -323,7 +387,7 @@ export type ProgrammingSettings = {
   status: "ready" | "needs_review";
 };
 
-const RESULT_FORMATS: ResultFormat[] = ["autolab_scores_line", "gradescope_results_json", "test_commands", "test_summary"];
+const RESULT_FORMATS: ResultFormat[] = ["autolab_scores_line", "gradescope_results_json", "test_commands", "test_summary", "rubric_report"];
 
 function cleanSettings(settings: ProgrammingSettings): ProgrammingSettings {
   const r = settings.runSpec;
@@ -342,6 +406,8 @@ function cleanSettings(settings: ProgrammingSettings): ProgrammingSettings {
       resultFormat: RESULT_FORMATS.includes(r.resultFormat) ? r.resultFormat : "test_commands",
       timeoutSeconds: Math.min(whole(r.timeoutSeconds, 300), 3600),
       needsNetwork: Boolean(r.needsNetwork),
+      // Only helpers the platform ships (lib/programming/runners/).
+      ...(r.helpers?.length ? { helpers: r.helpers.filter((h) => h === TRUSTED_TEST_HELPER) } : {}),
     },
     submission: {
       files: s.files.map((f) => ({ path: f.path.trim(), required: Boolean(f.required) })).filter((f) => f.path),

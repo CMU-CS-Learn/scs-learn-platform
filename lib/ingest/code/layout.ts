@@ -6,7 +6,7 @@ export const ASSIGNMENT_CONTAINERS =
   /^(assignments?|labs?|homeworks?|hws?|projects?|psets?|problem[-_ ]?sets?|programming|exercises?|recitations?|handouts?|starter[-_ ]?code|code)$/i;
 /** Source code, build files and grader entry points - what makes a folder a code bundle. */
 export const CODE_FILE =
-  /\.(py|c|h|cc|cpp|hpp|java|kt|scala|js|jsx|ts|tsx|go|rs|rb|ml|mli|hs|sml|sig|lisp|scm|rkt|r|jl|m|swift|cs|php|sh|s|asm|sql|v|sv|vhd|lua|pl|ex|exs|erl|clj|dart|zig|c0|cu)$|(^|\/)(Makefile|CMakeLists\.txt|Dockerfile|run_autograder|setup\.sh|autograde-Makefile|requirements\.txt|package\.json|pom\.xml|build\.gradle|Cargo\.toml|go\.mod|dune|dune-project)$/i;
+  /\.(py|c|h|cc|cpp|hpp|java|kt|scala|js|jsx|ts|tsx|go|rs|rb|ml|mli|hs|sml|sig|lisp|scm|rkt|r|jl|m|swift|cs|php|sh|s|asm|sql|v|sv|vhd|lua|pl|ex|exs|erl|clj|dart|zig|c0|cu)$|(^|\/)(Makefile|CMakeLists\.txt|Dockerfile|run_autograder|setup\.sh|autograde-Makefile|requirements\.txt|pyproject\.toml|package\.json|pom\.xml|build\.gradle|Cargo\.toml|go\.mod|dune|dune-project)$/i;
 
 /** The folder a code file's assignment lives in, relative to the import root; "" for the root. */
 export function assignmentFolder(relativePath: string): string {

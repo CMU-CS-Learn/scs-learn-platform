@@ -7,11 +7,13 @@ import LessonTitle from "@/components/lesson/LessonTitle";
 import ProgrammingSubmissionCard from "@/components/student/ProgrammingSubmissionCard";
 import NotesBlockEditor from "@/components/instructor/NotesBlockEditor";
 import ProgrammingGradingEditor from "@/components/instructor/ProgrammingGradingEditor";
+import GradingEngineSwitch from "@/components/instructor/GradingEngineSwitch";
 import { addLessonBlockForEditor } from "@/lib/instructor/data/lesson-blocks";
 import {
   createProgrammingAssignmentForEditor,
   getProgrammingAssignmentForEditor,
   getStarterFilesLinkForEditor,
+  testRunForEditor,
   type InstructorProgrammingView,
 } from "@/lib/instructor/data/programming";
 import type { LessonBlockView } from "@/lib/instructor/mock-data";
@@ -108,8 +110,13 @@ export default function InstructorProgrammingLessonPane({
 
         {active === "submit" && assignment && (
           <div className="px-8 py-6 flex flex-col gap-2">
+            <GradingEngineSwitch courseCode={courseCode} />
             <p className="text-xs text-gray-500">Student preview</p>
-            <ProgrammingSubmissionCard assignment={assignment.student} getStarterLink={() => getStarterFilesLinkForEditor(courseCode, lessonId)} />
+            <ProgrammingSubmissionCard
+              assignment={assignment.student}
+              getStarterLink={() => getStarterFilesLinkForEditor(courseCode, lessonId)}
+              testRun={(formData) => testRunForEditor(courseCode, lessonId, formData)}
+            />
           </div>
         )}
 

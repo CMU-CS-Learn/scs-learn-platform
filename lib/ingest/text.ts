@@ -64,6 +64,11 @@ export function htmlFragmentText(html: string): string {
 }
 
 /** Drops markup that is never page content. */
+/** Comments and non-visible elements removed; menus kept. */
+function stripScripts(html: string): string {
+  return html.replace(/<!--[\s\S]*?-->/g, " ").replace(/<(script|style|noscript|svg|template)\b[\s\S]*?<\/\1>/gi, " ");
+}
+
 export function stripNonContent(html: string): string {
   return html
     .replace(/<!--[\s\S]*?-->/g, " ")
@@ -106,8 +111,13 @@ function enclosingText(html: string, lower: string, index: number): string {
 }
 
 /** Every <a href> and embedded <iframe src> on a page, resolved against the page URL. */
-export function extractPageLinks(html: string, pageUrl: string): PageLink[] {
-  const content = stripNonContent(html);
+/**
+ * Links on a page. By default only links in its content; with includeNavigation,
+ * also its menus (<nav>, <header>, <footer>), which a crawler needs to find a
+ * site's pages when the front page links them only from the navbar.
+ */
+export function extractPageLinks(html: string, pageUrl: string, options: { includeNavigation?: boolean } = {}): PageLink[] {
+  const content = options.includeNavigation ? stripScripts(html) : stripNonContent(html);
   const lower = content.toLowerCase();
   const base = html.match(/<base\b[^>]*href\s*=\s*["']([^"']+)["']/i)?.[1];
   let baseUrl: URL;

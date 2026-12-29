@@ -3,7 +3,12 @@
 // programming_assignments / autograder_artifacts hold these shapes; see
 // supabase/migrations/add-programming-assignments.sql.
 
-export type GraderFormat = "autolab" | "gradescope" | "github_classroom" | "tests" | "none";
+/**
+ * "rubric": a grader project that drafts a rubric per assignment (often with an
+ * LLM) from a student's repository, e.g. assignments/<id>/config.yaml + checks.
+ * Its scores are drafts for staff review, not final autograded scores.
+ */
+export type GraderFormat = "autolab" | "gradescope" | "github_classroom" | "rubric" | "tests" | "none";
 
 /** What a student uploads. */
 export type SubmissionSpec = {
@@ -28,7 +33,9 @@ export type ResultFormat =
   /** Each test command passes (exit 0) or fails; score = points of the passing ones. */
   | "test_commands"
   /** One test command; pytest/jest style "N passed, M failed" summary -> fraction of points. */
-  | "test_summary";
+  | "test_summary"
+  /** Rubric grader: a Markdown rubric report with points per check, a draft for staff review. */
+  | "rubric_report";
 
 /** Everything needed to grade one submission, apart from the submission. */
 export type RunSpec = {
@@ -46,6 +53,11 @@ export type RunSpec = {
   timeoutSeconds: number;
   /** Grading never needs the network; a grader that does is flagged for review. */
   needsNetwork: boolean;
+  /**
+   * Platform helper scripts (lib/programming/runners/<name>) the engine copies
+   * into <workdir>/.cslearn/ before setup, e.g. trusted_test.py.
+   */
+  helpers?: string[];
 };
 
 /** How the import read the bundle. Informational; the engine doesn't need it. */
@@ -56,6 +68,13 @@ export type AssignmentDetails = {
   /** Where it was found, e.g. "linked from labs/lab01.md". */
   foundAt: string;
   commitSha: string | null;
+  /**
+   * Every code bundle this assignment was assembled from (starter repo, grader
+   * folder, ...), so a re-import recognizes all of them, not just source_ref.
+   */
+  sourceRefs?: string[];
+  /** How bundles from different links were matched into this assignment, for review. */
+  matchNotes?: string[];
 };
 
 /** One assignment with its grader, as the grading engine receives it. */

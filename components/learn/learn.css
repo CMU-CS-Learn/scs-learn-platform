@@ -55,6 +55,8 @@
 /* ---------- courseware: outline + lesson ---------- */
 .lx .k-cw { display: grid; grid-template-columns: 380px minmax(0, 1fr); align-items: start; }
 .lx .k-cw.is-collapsed { grid-template-columns: 72px minmax(0, 1fr); }
+/* When the outline collapses, the lesson column takes the freed 308px instead of just re-centering. */
+.lx .k-cw.is-collapsed .k-mn { max-width: 1488px; }
 /* The outline has its own scroll: it sticks under the 56px top bar and scrolls inside the viewport. */
 .lx .k-rail { border-right: 1px solid var(--steel); padding: 20px 0; display: flex; justify-content: center; position: sticky; top: 56px; height: calc(100vh - 56px); box-sizing: border-box; }
 .lx .k-sb { border-right: 1px solid var(--steel); padding: 20px 0 32px; position: sticky; top: 56px; height: calc(100vh - 56px); box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
@@ -169,8 +171,14 @@
 .lx .cards { display: flex; flex-direction: column; gap: 24px; padding: 32px 0 96px; }
 .lx .ccard { background: var(--card); }
 .lx .cmain { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); min-height: 330px; }
-.lx .cimg { background: #1c1c1c; color: var(--white); display: flex; flex-direction: column; justify-content: flex-end; padding: 32px; gap: 8px; }
-.lx .cimg .n { font-size: var(--fs-small); font-weight: 700; color: var(--steel); }
+.lx .cimg { background: #1c1c1c; color: var(--white); display: flex; flex-direction: column; justify-content: flex-end; padding: 32px; gap: 8px; position: relative; overflow: hidden; isolation: isolate; }
+.lx .cimg .cbg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -1; }
+.lx .cimg .cbg.hov { opacity: 0; transition: opacity .45s ease; }
+.lx .ccard:hover .cimg .cbg.hov, .lx .ccard:focus-within .cimg .cbg.hov { opacity: 1; }
+.lx .cimg.baked { padding: 0; }
+.lx .cimg.baked .cbg { object-position: left center; }
+@media (prefers-reduced-motion: reduce) { .lx .cimg .cbg.hov { transition: none; } }
+.lx .cimg .n { font-size: var(--fs-small); font-weight: 700; color: var(--steel); text-shadow: 0 1px 8px rgba(0,0,0,.6); }
 .lx .cimg .bar4 { width: 40px; height: 4px; background: var(--cmu-red); }
 .lx .cimg .t { font-family: var(--font-serif); font-size: 34px; font-weight: 700; line-height: 1.1; max-width: 14em; }
 .lx .cimg .by { font-size: var(--fs-small); color: var(--steel); }

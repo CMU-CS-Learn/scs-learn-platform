@@ -1,8 +1,9 @@
 "use client";
 
 import { useRef, useState, useTransition, type DragEvent } from "react";
-import { Download, FileCode2, Loader2, Upload, X } from "lucide-react";
-import { getStarterFilesLink } from "@/lib/student/data/programming";
+import { Download, FileCode2, FlaskConical, Loader2, Upload, X } from "lucide-react";
+import type { TestRunResult } from "@/lib/instructor/data/programming";
+import { getStarterFilesLink, submitProgrammingAssignment } from "@/lib/student/data/programming";
 import type { ProgrammingAssignmentStatus } from "@/lib/student/types";
 
 function formatBytes(bytes: number): string {
@@ -34,18 +35,66 @@ function checkFiles(files: File[], spec: ProgrammingAssignmentStatus["submission
   return problems;
 }
 
+/** One test run's result: score, each test, and the engine's output. Nothing here was saved. */
+function TestRunPanel({ run, label, onClose }: { run: TestRunResult; label: string; onClose: () => void }) {
+  return (
+    <div className="mt-4 border border-gray-200 bg-gray-50 px-4 py-3 text-sm" role="status">
+      <div className="flex items-start justify-between gap-3 mb-2">
+        <p className="text-xs text-gray-500">
+          {label}
+          {run.ok ? ` · ${run.engine} engine` : ""} · not saved
+        </p>
+        <button type="button" onClick={onClose} aria-label="Close result" className="text-gray-400 hover:text-black p-0.5">
+          <X size={14} />
+        </button>
+      </div>
+      {!run.ok ? (
+        <p className="text-red-600">{run.error}</p>
+      ) : (
+        <>
+          <p className="text-lg mb-2">
+            <span className="tabular-nums">{formatPoints(run.result.score)}</span>
+            {run.result.maxScore != null && <span className="text-gray-500"> / {formatPoints(run.result.maxScore)}</span>}
+            <span className="text-xs text-gray-500 ml-2">{run.result.status}</span>
+          </p>
+          <ul className="flex flex-col gap-0.5 mb-3">
+            {run.result.tests.map((test) => (
+              <li key={test.name} className="flex justify-between gap-4 max-w-md">
+                <span className={test.maxScore != null && test.score >= test.maxScore ? "" : "text-red-700"}>{test.name}</span>
+                <span className="text-gray-500 tabular-nums shrink-0">
+                  {formatPoints(test.score)}
+                  {test.maxScore != null ? ` / ${formatPoints(test.maxScore)}` : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <pre className="text-xs text-gray-600 whitespace-pre-wrap border-t border-gray-200 pt-2">{run.result.output}</pre>
+        </>
+      )}
+    </div>
+  );
+}
+
 /**
  * Where a student hands in a programming assignment: starter download, what
- * to submit, and an upload box. Submitting stays off until the grading engine
- * exists (assignment.acceptingSubmissions).
+ * to submit, and an upload box. Submit works once an instructor marks the
+ * assignment ready (assignment.acceptingSubmissions); it grades and shows the
+ * result but saves nothing yet. With `testRun` (the instructor preview) the
+ * box can also send a test run, and Submit goes through it too.
  */
 export default function ProgrammingSubmissionCard({
   assignment,
   getStarterLink = () => getStarterFilesLink(assignment.id),
+  testRun,
+  submit = (formData) => submitProgrammingAssignment(assignment.id, formData),
 }: {
   assignment: ProgrammingAssignmentStatus;
   /** Where the Starter files button gets its link; the instructor preview passes its own. */
   getStarterLink?: () => Promise<string>;
+  /** Grades the chosen files once through the grading engine without saving anything. */
+  testRun?: (formData: FormData) => Promise<TestRunResult>;
+  /** What Submit calls; the instructor preview routes it through testRun. */
+  submit?: (formData: FormData) => Promise<TestRunResult>;
 }) {
   const { submission } = assignment;
   const [files, setFiles] = useState<File[]>([]);
@@ -54,6 +103,8 @@ export default function ProgrammingSubmissionCard({
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [isDownloading, startDownload] = useTransition();
   const inputRef = useRef<HTMLInputElement>(null);
+  const [run, setRun] = useState<{ result: TestRunResult; label: string } | null>(null);
+  const [isTesting, startTest] = useTransition();
   const problems = files.length > 0 ? checkFiles(files, submission) : [];
   const ready = submission.isLinkSubmission ? /^https?:\/\/\S+$/.test(link.trim()) : files.length > 0 && problems.length === 0;
 
@@ -70,6 +121,20 @@ export default function ProgrammingSubmissionCard({
     event.preventDefault();
     setDragging(false);
     addFiles(event.dataTransfer.files);
+  };
+
+  const send = (grade: (formData: FormData) => Promise<TestRunResult>, label: string) => {
+    const formData = new FormData();
+    if (submission.isLinkSubmission) formData.set("link", link.trim());
+    else for (const file of files) formData.append("files", file);
+    setRun(null);
+    startTest(async () => {
+      try {
+        setRun({ result: await grade(formData), label });
+      } catch (error) {
+        setRun({ result: { ok: false, error: error instanceof Error ? error.message : "Grading failed." }, label });
+      }
+    });
   };
 
   const downloadStarter = () => {
@@ -230,16 +295,37 @@ export default function ProgrammingSubmissionCard({
 
       <div className="flex items-center justify-between gap-4">
         <p className="text-xs text-gray-500">
-          {assignment.acceptingSubmissions ? "Your submission is graded automatically." : "Autograding isn't switched on for this course yet, so submissions can't be sent."}
+          {testRun
+            ? assignment.acceptingSubmissions
+              ? "Test run and Submit both grade once and save nothing yet."
+              : "Test run grades once and saves nothing. Students can't submit until this assignment is marked ready to autograde."
+            : assignment.acceptingSubmissions
+              ? "Your submission is graded automatically. Results aren't saved yet."
+              : "Autograding isn't switched on for this course yet, so submissions can't be sent."}
         </p>
-        <button
-          type="button"
-          disabled={!assignment.acceptingSubmissions || !ready}
-          className="shrink-0 text-sm font-bold bg-primary text-white px-4 py-2 hover:opacity-90 disabled:opacity-60"
-        >
-          Submit
-        </button>
+        <div className="flex shrink-0 gap-2">
+          {testRun && (
+            <button
+              type="button"
+              onClick={() => send(testRun, "Test run")}
+              disabled={!ready || isTesting}
+              className="flex items-center gap-1.5 text-sm border border-gray-300 px-3 py-2 text-gray-700 btn-fill-gray-50 disabled:opacity-60"
+            >
+              {isTesting ? <Loader2 size={14} className="animate-spin" /> : <FlaskConical size={14} />}
+              {isTesting ? "Grading..." : "Test run"}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => send(testRun ?? submit, "Submission")}
+            disabled={!assignment.acceptingSubmissions || !ready || isTesting}
+            className="text-sm font-bold bg-primary text-white px-4 py-2 hover:opacity-90 disabled:opacity-60"
+          >
+            Submit
+          </button>
+        </div>
       </div>
+      {run && <TestRunPanel run={run.result} label={run.label} onClose={() => setRun(null)} />}
     </section>
   );
 }

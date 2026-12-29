@@ -73,7 +73,7 @@ export type ProgrammingAssignmentStatus = {
   points: number | null;
   scoreCategories: { name: string; maxScore: number | null }[];
   hasStarterFiles: boolean;
-  /** False until the grading engine exists: the submit box shows but doesn't send. */
+  /** True once an instructor marks the assignment ready to autograde. */
   acceptingSubmissions: boolean;
 };
 

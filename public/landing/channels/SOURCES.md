@@ -29,3 +29,7 @@ Each channel's own YouTube avatar (the 900px square YouTube serves), downloaded 
 | bioinformatics-algorithms.jpg | UCKSUVRs2N2FdDNvQoRWKhoQ | https://yt3.googleusercontent.com/ytc/AIdro_lGHR4vGE1tlkZpNNiiV2G_C3E_Syenz9HxZ5NYjZYQm00=s900-c-k-c0x00ffffff-no-rj |
 | philomath.jpg | UCdsFErajzvWxNqvuPXC7m4w | https://yt3.googleusercontent.com/-qW8SNgzbmbTrWlTNJls3gK0xgJxGKNDZ6jT_x2J5G839at-vO3O36o14CqhUpfq8EKdV3xH9Q=s900-c-k-c0x00ffffff-no-rj |
 | phillip-compeau.jpg | UC16VXtlmdrqpEhVfo3hYMVA | https://yt3.googleusercontent.com/P3GCgZLzbQOfSXnAegDuDPBEJeEDjvKJec_TDxOEX_yCBhmWHy8kglBYTL0QG_E70S07eAmZsw=s900-c-k-c0x00ffffff-no-rj |
+
+## Reused for catalog covers (2026-12-28)
+
+The 900px originals of `lp-morency.jpg`, `christian-kastner.jpg` and `bogdan-vasilescu.jpg` (URLs above) were composited onto the cover texture for `public/v5/card-11777-*.jpg` (11-777) and `public/v5/card-17445-*.jpg` (17-445). `graham-neubig.jpg` is a drawing, so 11-768 uses the default cover. The default cover (`public/v5/card-default-*.jpg`) is CMU's tartan wave from `public/landing/textures`.

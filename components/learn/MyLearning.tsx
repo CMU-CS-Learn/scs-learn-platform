@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { courseCover } from "@/components/v5/data";
 import Link from "next/link";
 import type { StudentCourseSummary } from "@/lib/student/types";
 import { lessonKindFromType, LESSON_KIND_LABEL } from "@/lib/student/lesson-kind";
@@ -92,6 +93,8 @@ function CourseCard({ course }: { course: StudentCourseSummary }) {
     };
   }, [menu]);
 
+  const cover = courseCover(course.code, course.title);
+
   const eyebrow = course.totalLessonCount === 0
     ? "Coming soon"
     : done
@@ -103,11 +106,17 @@ function CourseCard({ course }: { course: StudentCourseSummary }) {
   return (
     <article className="ccard" aria-label={`${course.code} ${course.title}`}>
       <div className="cmain">
-        <div className="cimg" aria-hidden>
-          <span className="n">{course.code}</span>
-          <span className="bar4" />
-          <span className="t">{course.title}</span>
-          {course.department && <span className="by">{course.department}</span>}
+        <div className={`cimg${cover.hasText ? " baked" : ""}`} aria-hidden>
+          <img className="cbg" src={cover.src} alt="" />
+          {cover.hover && <img className="cbg hov" src={cover.hover} alt="" />}
+          {!cover.hasText && (
+            <>
+              <span className="n">{course.code}</span>
+              <span className="bar4" />
+              <span className="t">{course.title}</span>
+              {course.department && <span className="by">{course.department}</span>}
+            </>
+          )}
         </div>
         <div className="cinf">
           <div ref={menuRef}>

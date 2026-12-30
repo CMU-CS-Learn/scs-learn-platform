@@ -23,7 +23,7 @@ const SKILLS = ["Python", "Programming fundamentals", "Computational thinking", 
 const GLANCE: { k: string; v: string; icon: React.ReactNode }[] = [
   { k: "Level", v: "Undergraduate", icon: <path d="M4 20V14M10 20V9M16 20V4" /> },
   { k: "Prerequisites", v: "No experience needed", icon: <><path d="M9 5h11M9 12h11M9 19h11" /><path d="M4 5l1 1 2-2M4 12l1 1 2-2M4 19l1 1 2-2" /></> },
-  { k: "Sample outline", v: "30 lectures · 6 units", icon: <><rect x="3" y="5" width="18" height="14" /><path d="M10 9.5v5l4-2.5z" /></> },
+  { k: "Sample outline", v: "30 lectures · 6 topics", icon: <><rect x="3" y="5" width="18" height="14" /><path d="M10 9.5v5l4-2.5z" /></> },
   { k: "Effort", v: "About 6 hours a week", icon: <><circle cx="12" cy="13" r="8" /><path d="M12 9v4l3 2M9 2h6" /></> },
   { k: "Cost", v: "Free", icon: <><path d="M20 12l-8 8-9-9V3h8z" /><circle cx="7.5" cy="7.5" r="1.3" /></> },
 ];
@@ -146,7 +146,7 @@ export default function CoursePage() {
                 return (
                   <div className="ucard" key={u.n}>
                     <button className="unit" type="button" onClick={() => setOpen(isOpen ? -1 : i)} aria-expanded={isOpen}>
-                      <span style={{ fontSize: "var(--fs-small)", fontWeight: 700, color: "var(--cmu-red)" }}>Unit {u.n}</span>
+                      <span style={{ fontSize: "var(--fs-small)", fontWeight: 700, color: "var(--cmu-red)" }}>Topic {u.n}</span>
                       <span className="utitle serif" style={{ fontSize: "var(--fs-h4)", fontWeight: 700 }}>
                         {u.title}
                       </span>

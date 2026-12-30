@@ -88,7 +88,7 @@ export const TEAM: { name: string; role: string; img: string }[] = [
   { name: "Gamma Zheng", role: "Platform Designer", img: "/v5/team-gamma.jpg" },
   { name: "Arush Khare", role: "Software Engineer", img: "/v5/team-arush.jpg" },
   { name: "Adam Zhu", role: "Software Engineer", img: "/v5/team-adam.jpg" },
-  { name: "Justin Wang", role: "YouTube Growth Strategist", img: "/v5/team-justin.jpg" },
+  { name: "Justin Wang", role: "YouTube Growth Engineer", img: "/v5/team-justin.jpg" },
   { name: "Daisy Zeng", role: "QA Manager and Automation Engineer", img: "/v5/team-carnegie.jpg" },
   { name: "Noveen Fatima", role: "QA Engineer", img: "/v5/team-noveen.jpg" },
   { name: "Vivian Min", role: "QA Engineer", img: "/v5/team-vivian.jpg" },

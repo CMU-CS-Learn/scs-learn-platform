@@ -1,8 +1,8 @@
 import Supporters from "./Supporters";
-import { BtnRed } from "./ui";
+import { BtnRed, BtnSecondary } from "./ui";
 import { EXTERNAL, ROUTES } from "./links";
 
-/** "Support CS Learn": giving options plus the supporter wall. Shared by the homepage and /support. */
+/** "Support CS Learn": giving options plus the supporter wall. Used on the homepage; /support has its own page. */
 export default function SupportSection() {
   return (
     <section id="support" aria-labelledby="support-h">
@@ -18,9 +18,7 @@ export default function SupportSection() {
             <BtnRed href={ROUTES.give} className="eq">
               Give as an individual
             </BtnRed>
-            <BtnRed href={EXTERNAL.partnerships} className="eq">
-              Become a corporate sponsor
-            </BtnRed>
+            <BtnSecondary href={EXTERNAL.partnerships}>Become a corporate sponsor</BtnSecondary>
           </div>
         </div>
       </div>

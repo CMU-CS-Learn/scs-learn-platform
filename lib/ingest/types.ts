@@ -1,6 +1,7 @@
 import type { drive_v3 } from "googleapis";
 import type JSZip from "jszip";
 import type { TextBlock } from "@/lib/ingest/text";
+import type { ReferenceBook } from "@/lib/ingest/references";
 import type { Cue } from "@/lib/ingest/transcripts";
 import type { VideoCheckpoint } from "@/lib/lesson/checkpoints";
 import type { QuestionChoices, QuestionType } from "@/lib/quiz/types";
@@ -30,6 +31,13 @@ export type SourceFile = {
    * directory for a repo, so every folder's README.md isn't "the same file".
    */
   dedupeScope?: string;
+  /**
+   * Recordings only: "key: value" lines from a metadata .json in the same
+   * folder (lecture number, title, date...). Read instead of the video itself.
+   */
+  metadata?: string;
+  /** The title that metadata gives, when it has one. */
+  metadataTitle?: string;
 };
 
 /** Formats a source can hand a file over in. */
@@ -112,6 +120,8 @@ export interface Source {
 export type ImportContext = {
   course: { title: string; department: string };
   source: Source;
+  /** Reference books (a course textbook): pages a problem set points at are fetched from these. */
+  references?: ReferenceBook[];
 };
 
 // ---------------------------------------------------------------- normalize
@@ -228,6 +238,8 @@ export type PlanAssessment = {
   /** "programming": a code assignment's handout (see markProgrammingWriteups). */
   kind: "quiz" | "external" | "programming";
   questions: ExtractedQuestion[];
+  /** A homework the course site lists as textbook exercises ("[HW 2: Events] 2.7, 2.9 ..."). */
+  listing?: { line: string; exercises: string[] };
 };
 
 export type PlanUnit = {
@@ -241,6 +253,9 @@ export type PlanUnit = {
   skillCheck?: GeneratedQuestion[];
   /** The unit's capstones: placed after the skill check. */
   assessments: PlanAssessment[];
+  /** Textbook chapters to read for this unit, linked on the book's own site. */
+  /** `inLessons`: a lesson already shows this chapter's PDF, so no separate reading lesson is published. */
+  readings?: { label: string; url: string; chapter: number; pages: string; inLessons?: boolean }[];
 };
 
 export type CoursePlan = {

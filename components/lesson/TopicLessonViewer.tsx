@@ -36,6 +36,15 @@ function youtubeEmbedUrl(url: string): string | null {
   return `https://www.youtube.com/embed/${watch[1]}${query ? `?${query}` : ""}`;
 }
 
+/** Drive's own player for a Drive video link (file/d/<id>/..., open?id=<id>, uc?id=<id>). */
+function driveEmbedUrl(url: string): string | null {
+  if (!/(?:drive|docs)\.google\.com/.test(url)) return null;
+  const id = url.match(/\/file\/d\/([\w-]+)/)?.[1] ?? url.match(/[?&]id=([\w-]+)/)?.[1];
+  if (!id) return null;
+  const resourceKey = url.match(/[?&]resourcekey=([\w-]+)/i)?.[1];
+  return `https://drive.google.com/file/d/${id}/preview${resourceKey ? `?resourcekey=${resourceKey}` : ""}`;
+}
+
 function slideBlockHasContent(block: TopicLessonBlock): boolean {
   if (block.kind !== "slide_file") return false;
   if (block.renderMode === "pdf_embed" && block.pdfUrl) return true;
@@ -127,7 +136,8 @@ export function LessonVideoPanel({ block, onWatched }: { block: TopicLessonBlock
   if (clip) {
     return <CheckpointVideo {...clip} title={block.title} checkpoints={block.checkpoints ?? []} onWatched={onWatched} />;
   }
-  const embedUrl = youtubeEmbedUrl(block.videoUrl);
+  // Drive plays in Drive's player: no checkpoints or watch tracking (it reports nothing back).
+  const embedUrl = youtubeEmbedUrl(block.videoUrl) ?? driveEmbedUrl(block.videoUrl);
 
   return (
     <div className="lesson-video-wrap">
@@ -135,6 +145,7 @@ export function LessonVideoPanel({ block, onWatched }: { block: TopicLessonBlock
         <iframe
           src={embedUrl}
           className="lesson-video-embed"
+          allow="autoplay; fullscreen"
           allowFullScreen
           title={block.title ? `Video: ${block.title}` : "Lesson video"}
         />

@@ -2,7 +2,7 @@ import { extractYoutubeVideoId } from "@/lib/google/youtube";
 import { prepareAssessments } from "@/lib/ingest/assessments";
 import { classifyFiles } from "@/lib/ingest/classify";
 import { mapWithConcurrencyLimit } from "@/lib/ingest/concurrency";
-import { resolveFile } from "@/lib/ingest/normalize";
+import { blocksAsText, resolveFile } from "@/lib/ingest/normalize";
 import { addPracticeAndSkillChecks } from "@/lib/ingest/practice";
 import { publishPlan } from "@/lib/ingest/publish";
 import { importProgrammingAssignments, type ProgrammingImportResult } from "@/lib/ingest/programming";
@@ -13,6 +13,8 @@ import type { ImportContext, SourceFile } from "@/lib/ingest/types";
 import { clipLecturesWithTranscripts } from "@/lib/ingest/segments";
 import { checkUnit, describeFlags } from "@/lib/ingest/unit-template";
 import { addYoutubeVideosToPlan } from "@/lib/ingest/videos";
+import { addChapterReadings, addHomeworkFromListings, loadReferenceBooks } from "@/lib/ingest/references";
+import { findHomeworkListings } from "@/lib/ingest/reference-index";
 import {
   getCogniterraCourseConfig,
   saveCogniterraCourseConfig,
@@ -38,6 +40,8 @@ export type ImportRequest = {
   youtubeUrl: string | null;
   /** A Drive folder of .srt/.vtt lecture transcripts: lectures are cut into short clips. */
   transcriptsUrl?: string | null;
+  /** Reference books (a textbook PDF link): never lessons; homework pulls the exercises it names. */
+  referenceLinks?: string[];
   /** Instructor's unit names, in order (already normalized). Empty = AI decides units. */
   outline: string[];
   cogniterra?: CogniterraSetupInput;
@@ -137,6 +141,12 @@ async function wireCogniterra(
   }
 }
 
+/** A PDF of a whole textbook, by its name ("HarcholBalterWholeBook.pdf", "textbook.pdf", "full-book.pdf"). */
+function isWholeBookPdf(file: SourceFile): boolean {
+  const isPdf = file.mimeType === "application/pdf" || /\.pdf$/i.test(file.name);
+  return isPdf && /(whole|full|complete|entire)[\s_-]*book|text[\s_-]?book/i.test(file.name.replace(/\.pdf$/i, ""));
+}
+
 export async function runImport(request: ImportRequest): Promise<ImportResult> {
   const noAi = skipAi();
   if (noAi) {
@@ -157,6 +167,15 @@ export async function runImport(request: ImportRequest): Promise<ImportResult> {
   const source = await openSources(request.sourceLinks);
   const ctx: ImportContext = { course: { title: course.title, department: course.department }, source };
   const listing = await source.list();
+  // Reference books: the instructor's links, or else a whole-textbook PDF the sources lead to.
+  const bookFiles = request.referenceLinks?.length ? [] : listing.files.filter(isWholeBookPdf);
+  const referenceLinks = request.referenceLinks?.length ? request.referenceLinks : bookFiles.flatMap((f) => (f.url ? [f.url] : []));
+  if (bookFiles.length > 0) console.log(`import: using ${bookFiles.map((f) => `"${f.name}"`).join(", ")} from the sources as reference material`);
+  const references = referenceLinks.length > 0 && !noAi ? await loadReferenceBooks(referenceLinks) : { books: [], warnings: [] as string[] };
+  ctx.references = references.books;
+  listing.warnings.push(...references.warnings);
+  // A book used as a reference is never also a lesson.
+  if (references.books.length > 0 && bookFiles.length > 0) listing.files = listing.files.filter((f) => !bookFiles.includes(f));
   for (const warning of listing.warnings) console.warn(`import: ${warning}`);
   const filesById = new Map<string, SourceFile>(listing.files.map((f) => [f.id, f]));
 
@@ -222,6 +241,18 @@ export async function runImport(request: ImportRequest): Promise<ImportResult> {
         : [];
   for (const warning of transcriptWarnings) console.warn(`import: ${warning}`);
   for (const item of plan.unclassified) console.log(`import: unclassified "${item.name}" (${item.fileId}): ${item.reason}`);
+
+  // Each unit's textbook chapters, linked from its overview.
+  if (references.books.length === 0) {
+    const listed = resolved.filter((r) => r.resolved.kind === "document_text" && findHomeworkListings(blocksAsText(r.resolved.blocks).join("\n")).length > 0);
+    if (listed.length > 0) {
+      listing.warnings.push(`"${listed[0]!.file.name}" lists homework as textbook exercises, but no textbook was given. Add the book's PDF link under Reference materials to turn those into homework.`);
+    }
+  } else {
+    await addChapterReadings(plan, references.books);
+    // Homework the course page lists as textbook exercises ("[HW 2: Events] 2.7, 2.9 ...").
+    for (const line of addHomeworkFromListings(plan, resolved, references.books)) console.log(`import: homework from the course page - ${line}`);
+  }
 
   // 6. Assessments, 7. publish.
   const stagedById = new Map(kept.map((s) => [s.file.id, s]));

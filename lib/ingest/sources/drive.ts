@@ -10,6 +10,7 @@ import {
   parseDriveFolderUrl,
   resourceKeyHeaderFor,
 } from "@/lib/google/drive";
+import { MAX_METADATA_BYTES, attachLectureMetadata, metadataFilesBesideVideos, organizeLectureFolders, readLectureMetadata } from "@/lib/ingest/lecture-metadata";
 import type { CodeBundle, Source, SourceFile } from "@/lib/ingest/types";
 
 const ARCHIVE_MIME_TYPES = new Set(["application/zip", "application/x-zip-compressed", "application/x-tar", "application/gzip", "application/x-gzip", "application/x-compressed-tar"]);
@@ -260,10 +261,33 @@ export async function openDriveSource(folderUrl: string): Promise<Source> {
           return bytes ? { bytes, fileName: archive.name } : null;
         },
       }));
+      // A recording in its own folder beside a .json (the video team's lecture
+      // metadata): the metadata rides on the recording and the .json isn't a lesson.
+      const metadataFiles = metadataFilesBesideVideos(files);
+      const metadataById = new Map<string, { text: string; title: string | null }>();
+      await mapWithConcurrencyLimit(metadataFiles, 6, async (f) => {
+        const bytes = await fetchDriveFileAs(drive, f, "original", resourceKeyHeader).catch(() => null);
+        const meta = bytes && bytes.length <= MAX_METADATA_BYTES ? readLectureMetadata(bytes.toString("utf-8")) : null;
+        if (meta) metadataById.set(f.id, meta);
+      });
+      if (metadataFiles.length > 0) {
+        console.log(`drive: read lecture metadata from ${metadataById.size} of ${metadataFiles.length} .json file(s) beside recordings`);
+      }
+      // Every lecture folder repeats the same names (camera.mp4, screen.mp4, metadata.json):
+      // scope duplicate-matching to the folder and keep one recording per lecture.
+      const lectures = organizeLectureFolders(files);
+      if (lectures.droppedRecordingIds.size > 0) {
+        console.log(`drive: kept one recording per lecture folder, left out ${lectures.droppedRecordingIds.size} other view(s) (e.g. a silent screen capture)`);
+      }
+      const metadataIds = new Set(metadataFiles.map((f) => f.id));
+      const lessonFiles = attachLectureMetadata(lectures.files, metadataById).filter(
+        (f) => !metadataIds.has(f.id) && !lectures.droppedRecordingIds.has(f.id)
+      );
+
       return {
         title: root.data.name?.trim() ?? "",
         summary: null,
-        files,
+        files: lessonFiles,
         code: [...code, ...folderBundles],
         groupNames: tree.isFlat
           ? []

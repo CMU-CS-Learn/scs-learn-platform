@@ -157,6 +157,7 @@ export default function CourseImportModal({
   const hasLink = sourceLinks.some((l) => l.trim());
   const [playlistUrl, setPlaylistUrl] = useState("");
   const [transcriptsUrl, setTranscriptsUrl] = useState("");
+  const [referenceLinks, setReferenceLinks] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [structureMode, setStructureMode] = useState<StructureMode>("ai");
@@ -227,6 +228,7 @@ export default function CourseImportModal({
         sourceLinks,
         youtubeUrl: playlistUrl,
         transcriptsUrl,
+        referenceLinks: referenceLinks.split(/[\s,]+/).filter(Boolean),
         cogniterra,
         unitOutline: structureMode === "scaffold" ? cleanUnitNames : undefined,
       });
@@ -353,6 +355,21 @@ export default function CourseImportModal({
                 A Drive folder of .srt or .vtt captions for the playlist&apos;s lectures (a folder with one
                 subfolder per course works too). Each lecture is cut into short clips at its topic
                 changes, with practice questions after each. Needs the playlist above.
+              </span>
+            </label>
+
+            <label className="flex flex-col gap-1 mb-4">
+              <span className="text-xs font-bold text-gray-600">Reference materials (optional)</span>
+              <input
+                type="text"
+                value={referenceLinks}
+                onChange={(e) => setReferenceLinks(e.target.value)}
+                placeholder="https://.../textbook.pdf"
+                disabled={status === "scanning"}
+                className="w-full border border-gray-300 rounded px-3 py-2 text-sm disabled:opacity-60"
+              />
+              <span className="text-xs text-gray-500">
+                A PDF link or Drive file, such as the course textbook (separate several with spaces). It isn&apos;t turned into lessons: homework that names its exercises (&ldquo;Exercise 3.4&rdquo;) gets those pages, and each unit links the chapters to read on the book&apos;s own site.
               </span>
             </label>
 

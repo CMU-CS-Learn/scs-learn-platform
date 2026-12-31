@@ -335,9 +335,22 @@ export function notebookToBlocks(json: string, base?: string): TextBlock[] {
   return blocks;
 }
 
+/**
+ * Closes <li> and <p> where a browser would: HTML lets "<li>one <li>two" and
+ * "<p>one <p>two" skip their end tags, and older course pages do. Without
+ * this, an unclosed item runs on to some later </li> and the rest is lost.
+ */
+export function closeImplicitTags(html: string): string {
+  return html
+    .replace(/<li\b/gi, "</li><li")
+    .replace(/<\/(ul|ol)>/gi, "</li></$1>")
+    .replace(/<p\b/gi, "</p><p")
+    .replace(/<(h[1-6]|ul|ol|div|table|pre|blockquote)\b/gi, "</p><$1");
+}
+
 /** Headings, paragraphs, list items and code of an HTML page, in order, keeping links and emphasis. */
 export function htmlToBlocks(html: string, base?: string): TextBlock[] {
-  const body = stripNonContent(html.match(/<body\b[^>]*>([\s\S]*)<\/body>/i)?.[1] ?? html);
+  const body = closeImplicitTags(stripNonContent(html.match(/<body\b[^>]*>([\s\S]*)<\/body>/i)?.[1] ?? html));
   const blocks: TextBlock[] = [];
   const pattern = /<(h[1-6]|p|li|pre|td|th|dt|dd|blockquote|figcaption)\b[^>]*>([\s\S]*?)<\/\1>/gi;
   for (const match of body.matchAll(pattern)) {

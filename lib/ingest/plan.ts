@@ -27,6 +27,8 @@ export type FileForModel = {
   category: string;
   type: "lesson" | "quiz";
   topicSummary: string | null;
+  /** Recordings only: metadata the video team filed beside it. */
+  lectureMetadata?: string;
 };
 
 export type Grouping = { units: { title: string; order: number; fileIds: string[] }[]; unclassified: Unclassified[] };

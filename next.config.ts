@@ -32,6 +32,9 @@ const PREVIEW_CRAWLERS =
   ".*(LinkedInBot|facebookexternalhit|Facebot|Twitterbot|Slackbot|Discordbot|WhatsApp|TelegramBot|Pinterest|redditbot|Embedly).*";
 
 const nextConfig: NextConfig = {
+  // pdf.js loads its worker from beside itself at runtime; bundled, that file
+  // isn't there ("Setting up fake worker failed") and PDF text reads fail.
+  serverExternalPackages: ["pdfjs-dist"],
   experimental: {
     // Programming test runs upload a submission through a server action; the
     // default 1MB cap is below an assignment's 20MB limit (plus multipart overhead).

@@ -84,6 +84,8 @@ export type CourseImportOptions = {
   youtubeUrl?: string;
   /** A Drive folder of .srt/.vtt lecture transcripts for the playlist's lectures. */
   transcriptsUrl?: string;
+  /** Reference PDFs (a textbook): not lessons; homework that names its exercises pulls them in. */
+  referenceLinks?: string[];
   cogniterra?: CogniterraSetupInput;
   /**
    * Scaffolded import: the instructor's own unit names, in order. AI only
@@ -111,6 +113,7 @@ export async function runCourseImport(courseCode: string, options: CourseImportO
       sourceLinks: options.sourceLinks,
       youtubeUrl: options.youtubeUrl?.trim() || null,
       transcriptsUrl: options.transcriptsUrl?.trim() || null,
+      referenceLinks: (options.referenceLinks ?? []).map((l) => l.trim()).filter(Boolean),
       outline: normalizeUnitOutline(options.unitOutline),
       cogniterra: options.cogniterra,
     });

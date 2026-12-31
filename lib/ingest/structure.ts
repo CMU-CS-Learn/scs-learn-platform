@@ -131,8 +131,11 @@ function filesForModel(staged: StagedFile[]): FileForModel[] {
     category: analysis.category,
     type: isGradedCategory(analysis.category) ? "quiz" : "lesson",
     topicSummary: analysis.topicSummary || null,
+    ...(file.metadata ? { lectureMetadata: file.metadata } : {}),
   }));
 }
+
+const METADATA_NOTE = `\n\nSome lecture recordings carry "lectureMetadata": fields the video team recorded with that recording (often a lecture number, title and recording date). It is a strong signal: use it to decide which unit a recording belongs to, and use its lecture numbers and dates to order recordings and units in course order.`;
 
 /** How the prompts name the files, and any source-specific reading of folderPathHint. */
 function sourceWording(source: Source): { files: string; hintNote: string } {
@@ -288,8 +291,9 @@ async function classifyWithAi(
   outline: string[]
 ): Promise<Classification> {
   const course = ctx.course;
-  const wording = sourceWording(ctx.source);
   const files = filesForModel(staged);
+  const baseWording = sourceWording(ctx.source);
+  const wording = files.some((f) => f.lectureMetadata) ? { ...baseWording, hintNote: baseWording.hintNote + METADATA_NOTE } : baseWording;
   const fileById = new Map(files.map((f) => [f.driveFileId, f]));
 
   const grouping =

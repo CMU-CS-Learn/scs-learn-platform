@@ -318,10 +318,14 @@ Empty "questions" is correct when no gradable items exist.`;
  * Gradable questions from a quiz/homework file (and any answer-key files in
  * the same content blocks). Empty when nothing gradable was found.
  */
+/** Textbook exercises come with no answer key: Opus works the answers out, and every one is flagged for staff review. */
+const WRITE_ANSWERS_RULE = `\n\nOVERRIDE for this homework: its questions are textbook exercises and no answer key is provided. Do NOT omit a question for lack of a reference answer. Work out each answer yourself, carefully: use an auto-gradable type when the answer is a number, expression or choice; otherwise use free_response with a complete, correct model answer (for a proof, the proof). Set needsReview = true on every question.`;
+
 export async function extractQuestions(
   course: { title: string; department: string },
   fileName: string,
-  contentBlocks: ContentBlock[]
+  contentBlocks: ContentBlock[],
+  options: { writeAnswers?: boolean } = {}
 ): Promise<ExtractedQuestion[]> {
   if (contentBlocks.length === 0) return [];
   const parsed = await structuredCall<{ questions: RawQuestion[] }>({
@@ -333,7 +337,7 @@ export async function extractQuestions(
       ...contentBlocks,
       {
         type: "text",
-        text: `This is a quiz, homework, exam, or practice-problem file ("${fileName}") from the course "${course.title}" (${course.department}).\n\n${IMPORT_PROMPT}`,
+        text: `This is a quiz, homework, exam, or practice-problem file ("${fileName}") from the course "${course.title}" (${course.department}).\n\n${IMPORT_PROMPT}${options.writeAnswers ? WRITE_ANSWERS_RULE : ""}`,
       },
     ],
   });

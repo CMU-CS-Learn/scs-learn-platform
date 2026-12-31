@@ -74,8 +74,23 @@ export function analysisFromFilename(fileName: string, isCourseContent = true, r
   };
 }
 
+/** A recording can't be read, but metadata filed beside it can. */
+function videoMetadataContent(file: SourceFile): { type: "text"; text: string } | null {
+  if (!file.metadata) return null;
+  return {
+    type: "text",
+    text: `This file is a lecture recording ("${file.name}"${file.folderPath.length ? `, in folder ${file.folderPath.join(" / ")}` : ""}). The video itself can't be read, so here is the metadata filed beside it by the video team. Treat it as the file's content; its category is "lecture" unless the metadata clearly says otherwise.\n\n${file.metadata}`,
+  };
+}
+
+/** Filename rules, with a metadata title (when there is one) in place of the cleaned filename. */
+function fallbackAnalysis(file: SourceFile, isCourseContent = true, reason = ""): FileAnalysis {
+  const analysis = analysisFromFilename(file.name, isCourseContent, reason);
+  return file.metadataTitle ? { ...analysis, title: file.metadataTitle, category: "lecture" } : analysis;
+}
+
 async function analyzeFile(ctx: ImportContext, file: SourceFile, resolved: ResolvedFile): Promise<FileAnalysis> {
-  const content = await classificationContent(ctx, file, resolved).catch(() => null);
+  const content = videoMetadataContent(file) ?? (await classificationContent(ctx, file, resolved).catch(() => null));
   if (content) {
     const analysis = await structuredCall<FileAnalysis>({
       label: "analyze-file",
@@ -90,9 +105,9 @@ async function analyzeFile(ctx: ImportContext, file: SourceFile, resolved: Resol
   if (resolved.kind === "unsupported") {
     // A Form or a quiz-named file is still worth keeping; anything else unreadable is dropped.
     const keep = file.mimeType === GOOGLE_FORM_MIME || isQuizFilename(file.name);
-    return analysisFromFilename(file.name, keep, "Could not read this file type for content analysis.");
+    return fallbackAnalysis(file, keep, "Could not read this file type for content analysis.");
   }
-  return analysisFromFilename(file.name);
+  return fallbackAnalysis(file);
 }
 
 /**
@@ -107,7 +122,7 @@ export async function classifyFiles(
   const staged = await mapWithConcurrencyLimit(files, ANALYSIS_CONCURRENCY, async ({ file, resolved }) => ({
     file,
     resolved,
-    analysis: options.skipAi ? analysisFromFilename(file.name) : await analyzeFile(ctx, file, resolved),
+    analysis: options.skipAi ? fallbackAnalysis(file) : await analyzeFile(ctx, file, resolved),
   }));
 
   const kept: StagedFile[] = [];

@@ -30,6 +30,7 @@ function CreateCourseModal({
   const hasLink = sourceLinks.some((l) => l.trim());
   const [playlistUrl, setPlaylistUrl] = useState("");
   const [transcriptsUrl, setTranscriptsUrl] = useState("");
+  const [referenceLinks, setReferenceLinks] = useState("");
   const [error, setError] = useState("");
   const [status, setStatus] = useState<CreateStatus>("input");
   const [preview, setPreview] = useState<ImportPreview | null>(null);
@@ -91,6 +92,7 @@ function CreateCourseModal({
             sourceLinks,
             youtubeUrl: playlistUrl,
             transcriptsUrl,
+            referenceLinks: referenceLinks.split(/[\s,]+/).filter(Boolean),
             cogniterra: shouldSaveCogniterra
               ? {
                   cogniterraCourseId: cogniterraCourseId.trim(),
@@ -256,6 +258,21 @@ function CreateCourseModal({
                   A Drive folder of .srt or .vtt captions for the playlist&apos;s lectures. Each lecture is
                   cut into short clips at its topic changes, with practice questions after each. Needs the
                   playlist above.
+                </span>
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-bold text-gray-600">Reference materials (optional)</span>
+                <input
+                  type="text"
+                  value={referenceLinks}
+                  onChange={(e) => setReferenceLinks(e.target.value)}
+                  placeholder="https://.../textbook.pdf"
+                  disabled={status === "scanning"}
+                  className="text-sm border border-gray-200 rounded px-3 py-2 outline-none focus:border-iron-gray disabled:opacity-60"
+                />
+                <span className="text-xs text-gray-500">
+                  A PDF link or Drive file, such as the course textbook (separate several with spaces). It isn&apos;t turned into lessons: homework that names its exercises (&ldquo;Exercise 3.4&rdquo;) gets those pages, and each unit links the chapters to read on the book&apos;s own site.
                 </span>
               </label>
 

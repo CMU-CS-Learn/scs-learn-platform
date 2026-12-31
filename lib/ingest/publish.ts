@@ -1,6 +1,7 @@
 import type { DriveAssignmentForMatch } from "@/lib/cogniterra/match-lessons";
 import { mapWithConcurrencyLimit } from "@/lib/ingest/concurrency";
-import { renderFile, type BlockDraft } from "@/lib/ingest/render";
+import { renderFile, uploadedPdfDraft, type BlockDraft } from "@/lib/ingest/render";
+import { bookPagesPdf } from "@/lib/ingest/references";
 import { escapeHtml } from "@/lib/ingest/text";
 import { mergeClipsIntoCheckpoints } from "@/lib/ingest/checkpoint-lessons";
 import { serializeCheckpoints } from "@/lib/lesson/checkpoints";
@@ -82,6 +83,33 @@ async function renderContentLesson(p: PublishContext, lesson: PlanContentLesson)
   }
 
   return { lesson, drafts, linkedFileIds };
+}
+
+/** A reading lesson's blocks: the chapter's pages as an inline PDF (a link if cutting them fails). */
+async function readingDrafts(p: PublishContext, reading: NonNullable<PlanUnit["readings"]>[number], chapterTitle: string): Promise<BlockDraft[]> {
+  const book = (p.ctx.references ?? []).find((b) => reading.url.startsWith(b.url));
+  const [start, end] = reading.pages.split("-").map(Number);
+  const pdf =
+    book && start && end
+      ? await bookPagesPdf(book, start, end)
+          .then((bytes) => uploadedPdfDraft(`${book.url}#pages=${start}-${end}`, bytes, `${chapterTitle}.pdf`, chapterTitle))
+          .catch((error: unknown) => {
+            console.warn(`publish: couldn't cut "${chapterTitle}" from the book:`, error instanceof Error ? error.message : error);
+            return null;
+          })
+      : null;
+  // The chapter alone, so the lesson opens straight on it (no "Notes" tab holding one line).
+  if (pdf) return [{ ...pdf, block: { ...pdf.block, title: `${chapterTitle} (book pages ${reading.pages})` } }];
+  return [
+    {
+      block: {
+        kind: "course_notes",
+        title: null,
+        sourceDriveFileId: null,
+        bodyHtml: `<p>Read <a href="${escapeHtml(reading.url)}" target="_blank" rel="noreferrer">${escapeHtml(reading.label)}</a> (PDF pages ${escapeHtml(reading.pages)}).</p>`,
+      },
+    },
+  ];
 }
 
 async function writeBlocks(lessonId: string, drafts: BlockDraft[]): Promise<void> {
@@ -214,6 +242,8 @@ async function publishUnit(
 
   const overview = existingUnit ? null : overviewHtml(unit);
   const skillCheck = rendered.length > 0 ? (unit.skillCheck ?? []) : [];
+  // A chapter a lesson already shows (its PDF came in as a source) gets no separate reading lesson.
+  const readings = existingUnit ? [] : (unit.readings ?? []).filter((r) => !r.inLessons);
   const lessonCount = rendered.length + unit.assessments.length;
   if (lessonCount === 0 && !p.plan.scaffolded) {
     console.warn(`publish: skipping empty unit "${unit.title}"`);
@@ -233,6 +263,20 @@ async function publishUnit(
       contentSource: "blocks",
     });
     await addLessonBlock(created.id, { kind: "course_notes", position: 1, title: null, sourceDriveFileId: null, bodyHtml: overview });
+    result.lessonIds.push(created.id);
+  }
+
+  // Textbook chapters to read: the chapter's pages cut from the book and shown here, so students stay on the site.
+  for (const reading of lessonCount > 0 ? readings : []) {
+    const chapterTitle = reading.label.replace(/^.*?, (Chapter \d+)/, "$1");
+    const created = await addLessonFromImport(unitId, {
+      title: `Read: ${chapterTitle}`,
+      type: "lesson",
+      position: ++position,
+      sourceDriveFileId: null,
+      contentSource: "blocks",
+    });
+    await writeBlocks(created.id, await readingDrafts(p, reading, chapterTitle));
     result.lessonIds.push(created.id);
   }
 

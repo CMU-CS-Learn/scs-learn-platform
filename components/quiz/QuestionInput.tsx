@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import RichText from "@/components/quiz/RichText";
+import RichText, { MathText } from "@/components/quiz/RichText";
 import { InlineStem, MarkdownStem, inlineSelectClass, inlineTextInputClass } from "@/components/quiz/InlineStem";
 import {
   decodeMultipleSelectResponse,
@@ -169,7 +169,7 @@ function RadioChoices({
             disabled={submitted}
             onChange={() => onChange(choice)}
           />
-          {choice}
+          <span><MathText>{choice}</MathText></span>
         </label>
       ))}
     </div>
@@ -778,7 +778,7 @@ export default function QuestionInput(props: QuestionInputProps) {
                 onChange(encodeMultipleSelectResponse([...next]));
               }}
             />
-            {choice}
+            <span><MathText>{choice}</MathText></span>
           </label>
         ))}
       </div>

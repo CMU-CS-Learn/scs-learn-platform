@@ -125,7 +125,8 @@ export async function extractImagesFromZipByPaths(
 export async function extractPdfLines(pdfBase64: string): Promise<string[]> {
   // The legacy build avoids the worker/DOM APIs the standard build expects.
   const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  const loadingTask = getDocument({ data: Buffer.from(pdfBase64, "base64") });
+  // pdf.js refuses a Node Buffer ("provide binary data as Uint8Array"): copy it into a plain one.
+  const loadingTask = getDocument({ data: new Uint8Array(Buffer.from(pdfBase64, "base64")), verbosity: 0 });
   const doc = await loadingTask.promise;
 
   const lines: string[] = [];

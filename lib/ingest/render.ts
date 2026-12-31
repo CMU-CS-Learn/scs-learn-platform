@@ -191,17 +191,21 @@ function slidesBlock(staged: StagedFile, renderedImageUrls: string[]): BlockDraf
 }
 
 async function pdfBlock(staged: StagedFile, bytes: Buffer): Promise<BlockDraft | null> {
-  const name = `${cleanFilenameTitle(staged.file.name)}.pdf`;
-  const uploaded = await uploadAsset(staged.file.id, bytes, "application/pdf", name);
+  return uploadedPdfDraft(staged.file.id, bytes, `${cleanFilenameTitle(staged.file.name)}.pdf`, staged.analysis.title || null, staged.file.id);
+}
+
+/** A PDF uploaded to our Storage and shown inline (with the viewer's own download button). Null if the upload fails. */
+export async function uploadedPdfDraft(
+  sourceRef: string,
+  bytes: Buffer,
+  name: string,
+  title: string | null,
+  sourceDriveFileId: string = sourceRef
+): Promise<BlockDraft | null> {
+  const uploaded = await uploadAsset(sourceRef, bytes, "application/pdf", name);
   if (!uploaded) return null;
   return {
-    block: {
-      kind: "slide_file",
-      title: staged.analysis.title || null,
-      sourceDriveFileId: staged.file.id,
-      renderMode: "pdf_embed",
-      bodyHtml: null,
-    },
+    block: { kind: "slide_file", title, sourceDriveFileId, renderMode: "pdf_embed", bodyHtml: null },
     pdf: { name, url: uploaded.url, storagePath: uploaded.storagePath, sizeBytes: bytes.length },
   };
 }

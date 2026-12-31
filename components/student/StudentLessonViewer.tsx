@@ -131,7 +131,9 @@ function TopicLesson({
     const list: { id: "slides" | "notes"; label: string }[] = [];
     // With no video, the notes are the lesson: show them first.
     if (notes.length > 0 && !video) list.push({ id: "notes", label: "Notes" });
-    if (slides.length > 0) list.push({ id: "slides", label: slides.length > 1 ? "Slides and files" : "Slides" });
+    // A lone textbook chapter is a reading, not slides.
+    const reading = slides.length === 1 && /\b(chapter|textbook|reading)\b/i.test(slides[0]!.title ?? "") && !/\bslides?\b/i.test(slides[0]!.title ?? "");
+    if (slides.length > 0) list.push({ id: "slides", label: slides.length > 1 ? "Slides and files" : reading ? "Reading" : "Slides" });
     if (notes.length > 0 && video) list.push({ id: "notes", label: "Notes" });
     return list;
   }, [notes.length, slides.length, video]);

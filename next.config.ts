@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { withSentryConfig } from "@sentry/nextjs/config";
 import path from "path";
 
 // The Griffin School Computing Education Innovation Fund's giving form, fund
@@ -26,6 +27,13 @@ const PREVIEW_CRAWLERS =
 const nextConfig: NextConfig = {
   turbopack: {
     root: path.resolve(__dirname),
+  },
+  // Which deploy an error came from, for Sentry (lib/sentry/options.ts). Vercel
+  // sets both at build time; inlining them here lets the browser bundle read
+  // them too. Empty off Vercel.
+  env: {
+    NEXT_PUBLIC_VERCEL_ENV: process.env.VERCEL_ENV ?? "",
+    NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA: process.env.VERCEL_GIT_COMMIT_SHA ?? "",
   },
   images: {
     // Next 16 only serves qualities on this list. 75 is the default; 90 is for
@@ -70,4 +78,27 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+// Sentry's build step (docs/SENTRY.md). Source maps are uploaded only when
+// SENTRY_AUTH_TOKEN is set at build time, along with SENTRY_ORG and
+// SENTRY_PROJECT. Without the token the build output is left alone and nothing
+// is printed, so a build never fails or warns for lack of it.
+const uploadSourceMaps = Boolean(process.env.SENTRY_AUTH_TOKEN);
+
+export default withSentryConfig(nextConfig, {
+  org: process.env.SENTRY_ORG,
+  project: process.env.SENTRY_PROJECT,
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  sourcemaps: { upload: uploadSourceMaps, injectDebugIds: uploadSourceMaps },
+  silent: !uploadSourceMaps,
+  // A failed upload (an expired token, Sentry being down) must not fail a deploy.
+  errorHandler: (error) => console.warn(`Sentry source map upload failed: ${error.message}`),
+  // The build plugin reports its own usage to Sentry unless told not to.
+  telemetry: false,
+  // Tracing is off. So leave Sentry's tracing code out of the bundles, do not
+  // rewrite the server's dependencies (the Anthropic SDK is one) to trace them,
+  // and keep the list of routes out of the browser bundle. All three lines
+  // would have to go before tracing is turned on.
+  bundleSizeOptimizations: { excludeTracing: true },
+  buildTimeInstrumentation: false,
+  routeManifestInjection: false,
+});
